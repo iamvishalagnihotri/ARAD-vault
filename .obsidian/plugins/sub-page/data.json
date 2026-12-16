@@ -1,0 +1,15 @@
+{
+  "pageRoot": "",
+  "defaultView": "list",
+  "defaultSort": "name",
+  "showEmptyFolders": false,
+  "collapseEmptyParents": true,
+  "confirmDelete": true,
+  "templatePath": "",
+  "language": "auto",
+  "expandedIds": [
+    "ARAD Backend"
+  ],
+  "excludedFolders": [],
+  "debugLog": false
+}

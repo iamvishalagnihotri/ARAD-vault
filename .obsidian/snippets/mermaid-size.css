@@ -1,0 +1,14 @@
+.mermaid,
+.block-language-mermaid {
+    min-height: 600px !important;
+    /* Adjust 600px to 800px or 100vh for full screen */
+    height: 650px !important;
+    display: flex;
+    align-items: center;
+}
+
+.mermaid svg {
+    height: 100% !important;
+    width: 100% !important;
+    max-width: none !important;
+}

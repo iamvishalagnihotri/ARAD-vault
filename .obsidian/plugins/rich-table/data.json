@@ -1,0 +1,16 @@
+{
+  "customChoices": [],
+  "allowReadingViewEdit": false,
+  "singleClickEdit": false,
+  "defaultTheme": "grid",
+  "nativeCellEditor": false,
+  "ownXlsxFiles": true,
+  "cellPaddingY": 4,
+  "listStartAnyNumber": false,
+  "ctrlColHiddenButtons": {
+    "locked": [],
+    "unlocked": [],
+    "xlsxRef": []
+  },
+  "lastSeenVersion": "1.7.5"
+}

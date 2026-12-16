@@ -1,0 +1,26 @@
+/* Universal </> hover source badge for file paths & function references in ARAD notes.
+ * Uses native HTML title="..." tooltips so Obsidian callouts/tables never clip on hover.
+ */
+
+.src-ref {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 5px;
+    margin: 0 2px;
+    border-radius: 4px;
+    font-family: var(--font-monospace);
+    font-size: 0.78em;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-accent);
+    background-color: rgba(var(--color-accent-rgb, 100, 149, 237), 0.14);
+    border: 1px solid rgba(var(--color-accent-rgb, 100, 149, 237), 0.35);
+    cursor: help;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.src-ref:hover {
+    background-color: rgba(var(--color-accent-rgb, 100, 149, 237), 0.28);
+    border-color: var(--text-accent);
+}

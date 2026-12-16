@@ -1,0 +1,453 @@
+/* Sub Page —— 全部类名以 sp- 前缀命名；颜色只用宿主变量，主题切换自动跟随。 */
+
+/* ---------------------------------------------------------------- 侧栏 */
+
+/* Obsidian 用无障碍名称生成气泡，文件行会向上找到树容器的名称。 */
+.workspace-tab-header[data-type="sub-page-tree"],
+.sp-tree {
+	--no-tooltip: true;
+}
+
+.sp-sidebar {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+/* 侧栏控件已有自己的横向内边距，避免再叠加 Obsidian 视图的默认留白。 */
+.workspace-leaf-content .view-content.sp-sidebar {
+	padding-inline: 0;
+}
+
+.sp-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
+}
+
+.sp-search {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: var(--input-height);
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+}
+
+.sp-search:focus {
+	border-color: var(--interactive-accent);
+	outline: none;
+}
+
+.sp-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: var(--input-height);
+	height: var(--input-height);
+	padding: 0;
+	border: none;
+	border-radius: var(--radius-s);
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.sp-icon-button:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+/* ---------------------------------------------------------------- 树 */
+
+.sp-tree {
+	position: relative;
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: 0 var(--size-4-1) var(--size-4-2);
+}
+
+.sp-tree.is-drop-root,
+.sp-empty.is-drop-root {
+	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.sp-item {
+	margin: 0;
+	padding: 0;
+}
+
+.sp-children {
+	margin: 0;
+	padding: 0;
+}
+
+.sp-children.is-collapsing {
+	pointer-events: none;
+}
+
+.sp-children.is-animating {
+	overflow-y: clip;
+}
+
+.sp-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	/* 缩进靠 --sp-depth CSS 变量，.sp-item/.sp-children 只承载展开折叠高度动画；拖拽与键盘导航仍通过 .sp-row 查询。 */
+	padding: 2px var(--size-4-2);
+	padding-inline-start: calc(var(--size-2-3) + var(--sp-depth, 0) * 17px);
+	border-radius: var(--radius-s);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	line-height: 1.6;
+	cursor: pointer;
+	user-select: none;
+}
+
+.sp-row:hover {
+	background: var(--background-modifier-hover);
+}
+
+.sp-row.is-focused {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.sp-row.is-current {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+}
+
+.sp-row.is-group {
+	color: var(--text-muted);
+}
+
+.sp-row.is-dragging {
+	opacity: 0.4;
+}
+
+.sp-row.is-drop-target {
+	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.sp-row.is-drop-before {
+	box-shadow: inset 0 2px 0 0 var(--interactive-accent);
+}
+
+.sp-row.is-drop-after {
+	box-shadow: inset 0 -2px 0 0 var(--interactive-accent);
+}
+
+.sp-twisty {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 14px;
+	height: 14px;
+	color: var(--nav-collapse-icon-color, var(--text-faint));
+	font-size: 9px;
+}
+
+.sp-twisty:hover {
+	color: var(--text-normal);
+}
+
+.sp-twisty svg.svg-icon {
+	width: 10px;
+	height: 10px;
+	stroke-width: 4px;
+	transition: transform 0.1s ease-in-out;
+}
+
+/* Obsidian 的 right-triangle 默认朝下（展开态），折叠时逆时针旋转 90° 朝右。 */
+.sp-twisty:not(.is-open) svg.svg-icon {
+	transform: rotate(-90deg);
+}
+
+.sp-twisty-fallback {
+	transition: transform 0.1s ease-in-out;
+}
+
+.sp-twisty-fallback.is-open {
+	transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sp-twisty svg.svg-icon,
+	.sp-twisty-fallback {
+		transition: none;
+	}
+}
+
+.sp-twisty.is-empty {
+	visibility: hidden;
+}
+
+.sp-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 16px;
+	font-size: var(--font-ui-small);
+	line-height: 1;
+}
+
+.sp-row .sp-icon {
+	width: 14px;
+}
+
+.sp-icon-lucide svg {
+	width: 14px;
+	height: 14px;
+}
+
+.sp-icon-default {
+	color: var(--icon-color, var(--text-muted));
+}
+
+.sp-title {
+	flex: 1 1 auto;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.sp-title mark {
+	background: var(--text-highlight-bg);
+	color: inherit;
+	border-radius: 2px;
+}
+
+.sp-trail {
+	flex: 0 1 auto;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.sp-badge {
+	flex: 0 0 auto;
+	min-width: 18px;
+	padding: 0 4px;
+	border-radius: 9px;
+	background: var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: center;
+}
+
+/* ---------------------------------------------------------------- 空状态 */
+
+.sp-empty {
+	padding: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.sp-empty:empty {
+	display: none;
+}
+
+.sp-empty-text,
+.sp-empty-hint {
+	margin-bottom: var(--size-4-2);
+	text-align: center;
+}
+
+/* ---------------------------------------------------------------- 正文块 */
+
+.sp-block {
+	margin: var(--size-4-2) 0;
+}
+
+.sp-block-header {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	margin-bottom: var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.sp-block-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.sp-block-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.sp-block-row:hover {
+	background: var(--background-modifier-hover);
+}
+
+.sp-block-title,
+.sp-card-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.sp-block-desc,
+.sp-card-desc {
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.sp-block-empty,
+.sp-block-note {
+	padding: var(--size-4-2);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.sp-block-empty button {
+	margin-left: var(--size-4-2);
+}
+
+.sp-block-cards {
+	display: grid;
+	/* 列数来自块的 columns 配置，窄屏自动降到一列。 */
+	grid-template-columns: repeat(var(--sp-columns, 2), minmax(0, 1fr));
+	gap: var(--size-4-2);
+}
+
+@media (max-width: 480px) {
+	.sp-block-cards {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.sp-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	cursor: pointer;
+}
+
+.sp-card:hover {
+	border-color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+}
+
+.sp-card-badge {
+	align-self: flex-start;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+/* ---------------------------------------------------------------- 弹窗 */
+
+.sp-name-modal .setting-item.sp-modal-input {
+	padding-block: var(--size-4-1);
+}
+
+.sp-name-modal .sp-modal-input > .setting-item-info {
+	display: none;
+}
+
+.sp-name-modal .sp-modal-input > .setting-item-control {
+	flex: 1;
+	min-width: 0;
+}
+
+.sp-name-modal .sp-modal-input input {
+	width: 100%;
+}
+
+.sp-name-modal .sp-modal-error:empty {
+	display: none;
+}
+
+.sp-modal-error {
+	min-height: 1.2em;
+	color: var(--text-error);
+	font-size: var(--font-ui-smaller);
+}
+
+.sp-modal-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
+/* ---------------------------------------------------------------- 结构检查 */
+
+.sp-structure-list {
+	max-height: 50vh;
+	overflow-y: auto;
+}
+
+.sp-structure-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.sp-structure-path {
+	flex: 0 1 auto;
+	overflow: hidden;
+	color: var(--text-normal);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* 结构检查里的多选框：与按钮排同一行，不额外撑高度。 */
+.sp-check {
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+.sp-structure-reason {
+	flex: 1 1 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.sp-structure-ok {
+	padding: var(--size-4-4) 0;
+	color: var(--text-muted);
+	text-align: center;
+}
+.sp-agent-skill-modal pre {
+	max-height: 14em;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
+.sp-agent-skill-modal textarea {
+	width: 100%;
+}

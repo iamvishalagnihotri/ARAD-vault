@@ -1,0 +1,62 @@
+/* Improved table spacing, wrapping, and interactive corner-drag column/table resizing */
+
+/* Give tables full container width instead of squeezing 5-column comparisons into 700px */
+.markdown-preview-view .markdown-rendered table,
+.markdown-source-view.mod-cm6 .cm-table-widget table {
+    width: 100%;
+    max-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    margin: 14px 0;
+    line-height: 1.5;
+    font-size: 0.93em;
+}
+
+/* Allow the table wrapper itself to be horizontally scrolled or corner-resized */
+.markdown-preview-view .table-wrapper,
+.markdown-source-view.mod-cm6 .cm-embed-block.cm-table-widget {
+    max-width: 100%;
+    overflow-x: auto;
+    resize: horizontal;
+    padding-bottom: 6px;
+}
+
+/* Comfortable cell spacing and clean wrapping for file paths / identifiers */
+.markdown-rendered th,
+.markdown-rendered td,
+.cm-table-widget th,
+.cm-table-widget td {
+    padding: 10px 14px !important;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    min-width: 110px;
+}
+
+/* First column ("Area") stays compact and readable */
+.markdown-rendered th:first-child,
+.markdown-rendered td:first-child,
+.cm-table-widget th:first-child,
+.cm-table-widget td:first-child {
+    min-width: 130px;
+    font-weight: 600;
+}
+
+/* Interactive column-width corner drag handle on table headers (Reading View & Live Preview) */
+.markdown-rendered th,
+.cm-table-widget th {
+    resize: horizontal;
+    overflow: auto;
+    position: relative;
+}
+
+/* Subtle zebra striping + hover highlight for multi-column comparison tables */
+.markdown-rendered tbody tr:nth-child(even),
+.cm-table-widget tbody tr:nth-child(even) {
+    background-color: rgba(127, 127, 127, 0.05);
+}
+
+.markdown-rendered tbody tr:hover,
+.cm-table-widget tbody tr:hover {
+    background-color: rgba(127, 127, 127, 0.10);
+}

@@ -1,0 +1,8 @@
+{
+  "showRibbon": true,
+  "enabledCssSnippets": [
+    "mermaid-size",
+    "table-layout",
+    "source-badge"
+  ]
+}

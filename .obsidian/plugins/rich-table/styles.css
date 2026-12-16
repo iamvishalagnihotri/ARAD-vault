@@ -1,0 +1,3421 @@
+/* Rich Table plugin */
+
+/* Never zoomed: the multi-sheet status bar (a sibling of .bt-render-root)
+ * must stay outside the zoomed subtree. */
+.bt-render-root-shell {
+	display: block;
+	position: relative;
+}
+/* Shows a table the renderer drew hidden (renderer.ts): this rule is only there once the stylesheet is,
+ * so a table never appears without it. !important outranks the inline declaration; the doubled class keeps a
+ * host rule from winning. */
+.bt-render-root-shell.bt-render-root-shell {
+	visibility: visible !important;
+}
+/* Nothing in a table transitions until a frame after its stylesheet arrived (bt-settled, renderer.ts): the
+ * hover-only parts start from the values they had with no stylesheet, and would otherwise fade from those
+ * to their resting ones in front of the user. */
+.bt-render-root-shell:not(.bt-settled),
+.bt-render-root-shell:not(.bt-settled) * {
+	transition: none !important;
+}
+
+/* The table's own outer frame — one border wrapping everything visually part
+ * of "this table" (grid, left toolbar, row/col selector strips, the resize
+ * handles, and a PINNED status bar), matching obsidian-rich-view's fully-
+ * enclosed look. A `shell` child, positioned via JS-computed --of-l/-t/-w/-h
+ * (see renderer.ts's updateOuterFrame / renderGeometry.ts's applyOuterFrame)
+ * rather than a plain `inset: 0`: vertically, a PINNED status bar's own box
+ * can extend past root's (shell's bounding rect then covers it, since it's a
+ * normal-flow sibling); horizontally, a manually narrower viewWidth shrinks
+ * the frame down to the table's own real width instead of the full available
+ * space (replacing an earlier separate corner-bracket marker for the same
+ * fact — see updateOuterFrame's own comment). Neither of those is a static
+ * `inset: 0` could express. Explicit width/height (not right/bottom) since
+ * --of-* are already resolved to plain px distances in JS — deriving
+ * right/bottom back out via CSS calc() would need shell's own width/height
+ * available to CSS, which they aren't. box-sizing: border-box so the visible
+ * border itself lands exactly on the measured edges, not 1-2px outside them.
+ * pointer-events: none — this is decoration, never a hit target that could
+ * intercept a click meant for whatever's underneath. */
+.bt-outer-frame {
+	position: absolute;
+	left:   var(--of-l, 0px);
+	top:    var(--of-t, 0px);
+	width:  var(--of-w, 100%);
+	height: var(--of-h, 100%);
+	box-sizing: border-box;
+	border: var(--bt-outer-frame-border, 1px solid var(--background-modifier-border));
+	border-radius: var(--bt-outer-frame-radius, var(--radius-m));
+	pointer-events: none;
+	z-index: 1;
+}
+
+.bt-render-root {
+	position: relative;
+	/* Selector strip layout constants — keep in sync with src/selectorLayout.ts.
+	 * --bt-sel-unit is the ONE width every left/right-side component (toolbar,
+	 * row/col selector, row/col adder, vertical scrollbar) is sized off — see
+	 * selectorLayout.ts's own doc comment for why the selector no longer needs
+	 * a separate grip sub-zone. */
+	--bt-sel-unit: 22px; /* full width (row selector) / height (col selector)    */
+	--bt-sel-cell: 18px; /* sel-cell height (col selector) / width (row selector)*/
+	/* root stays plain block — no flex/grid (flex/grid collapses scroll-container
+	 * height to 0, breaking getBoundingClientRect-based overlay positioning).
+	 *
+	 * Layout defaults — set here so all themes inherit a consistent baseline.
+	 * Themes override by setting the same variable with higher specificity.
+	 *   --bt-wrapper-width:      table's content width (centered by default)
+	 *   --bt-wrapper-margin:     auto → horizontal centering
+	 *   --bt-title-mb-pull:      -20px → title sits closer to the table at rest
+	 *   --bt-cell-border:        none → all-sides cell border shorthand
+	 *   --bt-cell-border-top/right/bottom/left  per-side overrides, fall back to --bt-cell-border */
+	--bt-wrapper-width:  max-content;
+	--bt-wrapper-margin: auto;
+	/* Only affects the AT-REST gap: hover always cancels this via
+	 * --bt-title-mb-adj (see .bt-table-title's own comment), reserving the
+	 * full --bt-title-sel-pad space for the col-selector strip regardless of
+	 * this value — raising it can never make the strip overlap the title. */
+	--bt-title-mb-pull:  -20px;
+	--bt-cell-border:    none;
+	/* Per-cell override variables — reset to their guaranteed-invalid value here
+	 * so var(--x, fallback) below correctly falls back to `fallback` for any
+	 * cell in THIS table that doesn't set its own. Custom properties inherit by
+	 * default; without this reset, a nested rich-table block (rendered inside a
+	 * cell of another one — its whole DOM tree sits INSIDE that cell, hence
+	 * inside whatever this reaches) would otherwise inherit whatever value an
+	 * OUTER cell happens to have inline-set for one of these, even though the
+	 * two tables' rows/cells have nothing to do with each other. Reported as
+	 * dragging the outer row's resize handle making the nested table's own
+	 * rows balloon to the same explicit height, all at once: --bt-row-height is
+	 * set inline per-cell (renderCell.ts) and consumed via `height: var(--bt-
+	 * row-height, auto)` (below) — every one of the nested table's own "auto"
+	 * rows inherited the OUTER row's just-set explicit pixel height instead of
+	 * falling back to auto, and a table cell's `height` acts as a per-row
+	 * minimum, so EVERY nested row tried to be that tall independently.
+	 * --bt-cell-font-size follows the identical set-inline-per-cell/fall-back-
+	 * elsewhere pattern (renderCellStyle.ts / styles.css's own font-size rule)
+	 * and would leak the same way. Applies uniformly to every table, nested or
+	 * not — a top-level table has no ancestor .bt-render-root setting these in
+	 * the first place, so this is a no-op for it either way. */
+	--bt-row-height: initial;
+	--bt-cell-font-size: initial;
+}
+/* All overlay strips (col/row selectors + edge-add buttons) use position:absolute
+ * within root. Coordinates are set from getBoundingClientRect() deltas so they
+ * track the TABLE's actual position regardless of how the theme aligns the table
+ * within the wrapper (e.g. margin:auto centering).
+ * --bt-sel-pad is set by JS once at first paint and never collapsed back to 0
+ * (renderer.ts) — reserving this permanently, rather than toggling it on
+ * hover, is deliberate: collapsing it on mouseleave shrinks root's own
+ * rendered height, which can tip Obsidian's own reading-pane scroll
+ * container in or out of needing a vertical scrollbar, changing the pane's
+ * available width and visibly shifting the (centered) table sideways with
+ * no change to its own size at all — reported as unacceptable regardless of
+ * whether the strips themselves stay positioned correctly through it. */
+/* The whole top reservation (see TOP_STRIP_PAD in renderer.ts) comes from the one
+ * --bt-sel-pad value. Doubled class: a host stylesheet padding every div (e.g.
+ * `.markdown-rendered div`) must not win. Applies to every table, read-only too. */
+.bt-render-root.bt-render-root {
+	padding-top: var(--bt-sel-pad, 0px);
+}
+.bt-render-root.bt-has-strips {
+	/* --bt-sel-pad-left: JS sets it on hover ONLY when a wide/flush-left table has
+	 * no natural room to the left for the row selector + ctrl column (otherwise 0,
+	 * so centered/narrow tables don't shift). Shifts the table right just enough to
+	 * expose the left strips instead of leaving them clipped off-screen. */
+	padding-left: var(--bt-sel-pad-left, 0px);
+	/* --bt-sel-pad-right: symmetric reservation for the right add-col (+) button on a
+	 * wide table whose right edge is flush against root (otherwise 0). */
+	padding-right: var(--bt-sel-pad-right, 0px);
+	/* Every strip (ctrl column, row/col selectors, edge-add buttons) is position:absolute
+	 * with an offset computed to land INSIDE root's own box once the padding above is
+	 * applied — but at rest (not hovered, padding = 0) those same offsets are negative /
+	 * past root's edges (e.g. --cc-left defaults to -54px). They're invisible then
+	 * (opacity: 0), but an invisible box still occupies layout space, and root itself
+	 * has never clipped its own overflow — so that protrusion escaped into Obsidian's
+	 * own scrollable code-block embed wrapper one level up, which then grew a second,
+	 * spurious horizontal scrollbar with no relation to the table's actual content
+	 * width (reported: a wide table shows two scrollbars before hover, one of which
+	 * disappears on hover — hovering adds the compensating padding above, pulling the
+	 * strips back inside root's bounds). Clipping HERE, at the source, is contained:
+	 * the compensating padding is applied synchronously before the strips' opacity
+	 * transitions them visible, so nothing actually shown is ever cut off — this only
+	 * clips the resting-state, invisible overflow before it can leak upward.
+	 *
+	 * clip-path, not overflow — an `overflow` value other than `visible` on ANY
+	 * ancestor between a position:sticky descendant and the actual scrolling
+	 * viewport becomes that descendant's sticky reference frame instead of the
+	 * real scroll container (per spec, sticky resolves against the nearest
+	 * ancestor with non-visible overflow, whether or not that ancestor itself
+	 * ever scrolls). root sits directly above <table>, so `overflow: hidden`
+	 * here silently broke frozen-row stickiness entirely (confirmed: freeze
+	 * rows scrolled off exactly like no freeze was set) — root's own box is
+	 * just as tall as its content and never scrolls, so resolving sticky
+	 * against it can never produce any stick at all. clip-path achieves the
+	 * same visual clipping (content rendered outside root's own box is cut
+	 * off) without registering as a scroll container, so <table>'s sticky
+	 * descendants keep resolving against Obsidian's real scrolling pane. */
+	clip-path: inset(0);
+}
+.bt-render-root.bt-has-strips .bt-col-selector {
+	position: absolute;
+	left:   var(--cs-left,  0px);
+	top:    var(--cs-top,   0px);
+	width:  var(--cs-width, 100px);
+	height: var(--bt-sel-unit); /* single click-to-select zone */
+	/* Clip column letters/seams to the visible viewport: the strip is pinned to
+	 * the visible region and its .bt-sel-track child is transformed to track
+	 * horizontal scroll (see that class's own comment below), so anything scrolled
+	 * past either edge is hidden rather than spilling over the row selector /
+	 * off-screen. */
+	overflow: hidden;
+}
+.bt-render-root.bt-has-strips .bt-row-selector {
+	position: absolute;
+	left:   var(--rs-left,  calc(-1 * var(--bt-sel-unit)));
+	top:    var(--rs-top,   var(--bt-sel-unit));
+	width:  var(--bt-sel-unit); /* single click-to-select zone */
+	height: var(--rs-height, 100px);
+	/* Vertical mirror of the col selector: pinned to the visible band and
+	 * clipped, so row numbers — shifted by its own .bt-sel-track's transform to
+	 * track inner vertical scroll — are hidden past the visible top/bottom
+	 * instead of spilling off. */
+	overflow: hidden;
+}
+.bt-table-wrapper {
+	/* The view is a real, bounded scroll container on both axes. overflow-x
+	 * gives wide tables horizontal scroll; overflow-y + the max-height below
+	 * make it a genuine vertical scroll container too, which is what a frozen
+	 * header/row's position:sticky needs to stick against (the page's own
+	 * scroll can't serve that role once the wrapper has horizontal scroll —
+	 * the CSS overflow spec pairs the axes, so overflow-x:auto alone already
+	 * made this a Y-axis scroll container with no bound, which is exactly why
+	 * frozen rows had nothing to stick to before this max-height existed). */
+	overflow: auto;
+	/* Auto height: grow with content, but cap at ~viewport so a tall table
+	 * scrolls INSIDE the view (scrollbar appears only when it can't fit) —
+	 * short tables stay their natural height (this only bites past the cap).
+	 * A manual height (drag-resize / settings) sets --bt-view-height, and the
+	 * .bt-view-fixed-h class below switches to an exact height. */
+	max-height: var(--bt-view-max-h, 70vh);
+	/* Default: shrink to table's natural content width and center.
+	 * max-width:100% ensures wide tables stop at the container edge and scroll.
+	 * Themes override via --bt-wrapper-width / --bt-wrapper-margin variables. */
+	width: var(--bt-wrapper-width, max-content);
+	max-width: 100%;
+	margin-inline: var(--bt-wrapper-margin, auto);
+	margin-block: 0;
+}
+/* Manual height: exact, no viewport cap — set by drag-resize or the view
+ * settings menu (renderer.ts sets --bt-view-height and toggles this class). */
+.bt-render-root .bt-table-wrapper.bt-view-fixed-h {
+	height: var(--bt-view-height);
+	max-height: none;
+}
+/* Native scrollbars hidden on both axes now — the horizontal one was already
+ * replaced by the status bar's own custom track/thumb; the vertical one is
+ * replaced by .bt-view-scroll (below), the right-side mirror of that same
+ * custom-scrollbar pattern, part of the left/right symmetry design (toolbar+
+ * row-selector on the left pair with vertical-scrollbar+col-adder on the
+ * right). Actual wheel/trackpad/keyboard scrolling is untouched on either
+ * axis; only the native track/thumb stops painting. No `scrollbar-width`
+ * override (Firefox has no per-axis equivalent, but Obsidian never runs on a
+ * Firefox engine, so this would be dead code there either way). */
+.bt-table-wrapper::-webkit-scrollbar {
+	display: none;
+}
+/* Manual width: exact (still capped at the container so it can't overflow the
+ * pane — horizontal scroll handles a table wider than that). */
+.bt-render-root .bt-table-wrapper.bt-view-fixed-w {
+	width: var(--bt-view-width);
+}
+/* The off-screen host of tableSnapshot.ts's clone and of blockExportProvider.ts's drawing —
+ * laid out (not display:none, which most DOM-to-image approaches can't
+ * measure) but far outside the viewport, so nothing ever paints it visibly. */
+.bt-snapshot-host,
+.bt-export-host {
+	position: fixed;
+	top: 0;
+	left: -99999px;
+	pointer-events: none;
+}
+/* tableSnapshot.ts applies this to the CLONED .bt-table-wrapper only (never
+ * the live one) so a snapshot captures the table's full natural size, not
+ * whatever's currently scrolled into view — !important since plain source
+ * order can't be relied on to win over .bt-table-wrapper's own same-
+ * specificity rule above once this is appended anywhere else in the file. */
+.bt-snapshot-end {
+	height: 4px;
+	background: rgb(255, 0, 255);
+}
+.bt-snapshot-expanded {
+	overflow: visible !important;
+	max-height: none !important;
+	height: auto !important;
+	width: var(--bt-snapshot-width, max-content) !important;
+	max-width: none !important;
+}
+/* Wraps <table> + addColBtn side by side so addColBtn sits immediately to the
+ * table's right without any JS left/width math.
+ *
+ * width:fit-content + margin-inline:auto. Not width:auto, which fills a view that has a manual width wider than the
+ * table and leaves the table off-centre. Not max-content either: that is the table's widest layout, so columns that
+ * wrap would never be offered less room than their longest line. fit-content hugs the table when it fits and stops at
+ * the view when it does not, which is the room the wrapping columns share out; content that cannot wrap still makes
+ * the table wider than the view, and the view scrolls.
+ *
+ * flex-shrink:0 on the strips beside the table (below): overflow:hidden zeroes their automatic minimum size, so the
+ * flex algorithm would squeeze them to a thin line to make room for a wide table. The table itself needs none: it
+ * cannot be laid out narrower than its content's own minimum. */
+.bt-table-content-row {
+	display: flex;
+	width: fit-content;
+	margin-inline: auto;
+	/* Positioning context for .bt-resize-indicator (see its own comment) —
+	 * doesn't affect this element's own flex layout, since position:relative
+	 * with no offsets keeps it exactly where static flow already placed it. */
+	position: relative;
+}
+.bt-table-content-row > .bt-edge-add-col,
+.bt-table-content-row > .bt-view-scroll {
+	flex-shrink: 0;
+}
+.bt-table-content-row > .bt-table,
+.bt-table-content-row > .bt-edge-add-col,
+.bt-table-content-row > .bt-view-scroll {
+	/* Flex's default align-items:stretch would otherwise force <table> to
+	 * contentRow's cross-size on every layout pass — normally a no-op once
+	 * addColBtn's own height (set from the table's LAST measured height,
+	 * see positionEdgeStrips) catches up to match, except stretch applies to
+	 * table's CONTENT-box height while getBoundingClientRect (what feeds the
+	 * next round) reads its BORDER-box height: any border/padding difference
+	 * between the two gets added again on every pass, growing table's
+	 * rendered height without bound. <table>'s own content must govern its
+	 * height, exactly like addColBtn's own comment above already argues for
+	 * addColBtn's height — table needs the identical treatment.
+	 */
+	align-self: flex-start;
+}
+/* Drag-resize handles — bottom edge (height), right edge (width), corner
+ * (both). Only shown on hover of the view (like the other overlay affordances)
+ * so they don't clutter the resting table.
+ *
+ * z-index 12 — ABOVE addRowBtn/addColBtn (z-index 10): both are sticky at
+ * wrapper's own visible bottom/right edge, which coincides EXACTLY with
+ * root's true bottom/right edge (where these handles live) whenever there's
+ * no horizontal/vertical scrollbar to push them off it — reported: with no
+ * scrollbar, hovering the height-resize strip only ever hit addRowBtn (the
+ * higher z-index at the time), and there was nothing reachable past it to
+ * grab; once a scrollbar appeared (sticky making room above it, see
+ * addRowBtn's own CSS comment), addRowBtn no longer reached all the way to
+ * root's edge and the handle worked again — confirming the two were simply
+ * fighting over the same pixels whenever they DID coincide. Raising the
+ * handle above them fixes the coincide case without affecting the already-
+ * working non-coincide case: the overlap is only ever a few px of
+ * addRowBtn/addColBtn's own bottom/right edge, so the rest of each button
+ * stays clickable either way. */
+.bt-view-resize {
+	position: absolute;
+	z-index: 12;
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+/* Handles are shell children laid out from the outer frame's --of-* box, so
+ * they sit on the view's own edges (status bar included) and center on it. */
+.bt-render-root-shell:hover .bt-view-resize { opacity: 1; }
+.bt-view-resize-b {
+	left: var(--of-l, 0px);
+	top: calc(var(--of-t, 0px) + var(--of-h, 100%) - 8px);
+	width: var(--of-w, 100%);
+	height: 8px;
+	cursor: ns-resize;
+}
+.bt-view-resize-r {
+	left: calc(var(--of-l, 0px) + var(--of-w, 100%) - 8px);
+	top: var(--of-t, 0px);
+	width: 8px;
+	height: var(--of-h, 100%);
+	cursor: ew-resize;
+}
+.bt-view-resize-br {
+	left: calc(var(--of-l, 0px) + var(--of-w, 100%) - 12px);
+	top: calc(var(--of-t, 0px) + var(--of-h, 100%) - 12px);
+	width: 12px;
+	height: 12px;
+	cursor: nwse-resize;
+}
+/* Corner handle has no dash of its own (below) to recolor on hover, so it
+ * keeps a small tint of its own — a 12x12px hotspot, not the full-edge
+ * "long line" the -b/-r dash recoloring below replaces. */
+.bt-view-resize-br:hover { background: var(--interactive-accent); opacity: 0.35; }
+/* Height handle now lives inside .bt-status-bar (Task 8) — a short dash marks
+ * its middle as the drag point, since a plain background tint reads
+ * ambiguously inside a bar that already has its own background/text.
+ *
+ * Reported ("一般人都不知道高度能调"): this dash used to need the cursor
+ * precisely over the 6px-tall hotspot itself (:hover) before showing at
+ * all — nothing hinted the affordance existed until a user happened to land
+ * on that exact strip. Every other discoverability hint in this file (ctrl
+ * column, row/col selectors) instead shows on `.bt-render-root-shell:hover`
+ * — entering the outer frame at all, same as `.bt-view-resize` itself
+ * already does two rules up. Matching that convention here: the dash now
+ * shows as soon as the whole table is hovered, not only once the cursor is
+ * already on the exact pixel-precise strip it's advertising. */
+.bt-view-resize-b::after {
+	content: '';
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 32px;
+	height: 3px;
+	background: var(--text-faint);
+	border-radius: 1.5px;
+	transform: translate(-50%, -50%);
+	opacity: 0;
+	transition: opacity 0.12s, background-color 0.12s;
+}
+.bt-render-root-shell:hover .bt-view-resize-b::after { opacity: 1; }
+/* Width handle's own mirror of the dash above — same "一般人都不知道...能调"
+ * discoverability fix, other axis. .bt-view-resize-r lives directly on
+ * `root` (not inside the status bar), so its dash is centered on root's own
+ * height rather than the handle's short 6px-wide hotspot — same
+ * `.bt-render-root-shell:hover` reveal-on-entering-the-outer-frame trigger
+ * as every other hint here. */
+.bt-view-resize-r::after {
+	content: '';
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 3px;
+	height: 32px;
+	background: var(--text-faint);
+	border-radius: 1.5px;
+	transform: translate(-50%, -50%);
+	opacity: 0;
+	transition: opacity 0.12s, background-color 0.12s;
+}
+.bt-render-root-shell:hover .bt-view-resize-r::after { opacity: 1; }
+/* Pinpointing the grabbable hotspot without the previous full-edge "long
+ * blue line" (removed: "调整宽度和高度hover边界时有一条长蓝线...不好看") —
+ * only the short dash itself recolors to the accent on hover, not the whole
+ * 6px-tall/-wide strip it sits in. */
+.bt-view-resize-b:hover::after,
+.bt-view-resize-r:hover::after {
+	background: var(--interactive-accent);
+}
+/* Suppress Obsidian-theme margins and cell borders that bleed into rich-table.
+ * Themes control lines via CSS variables (§15: themes only set variables, base sets properties):
+ *   --bt-cell-border          shorthand for all four sides  (default: none)
+ *   --bt-cell-border-top      override top side only        (fallback: --bt-cell-border)
+ *   --bt-cell-border-right    override right side only      (fallback: --bt-cell-border)
+ *   --bt-cell-border-bottom   override bottom side only     (fallback: --bt-cell-border)
+ *   --bt-cell-border-left     override left side only       (fallback: --bt-cell-border)
+ * Accepts full border shorthand: e.g. "1px solid var(--text-muted)" / "2px dashed red" / "none".
+ *
+ * ONE-BORDER-PER-EDGE RULE (this is what makes freeze work — see the
+ * border-collapse note on .bt-table below): the table is border-collapse:
+ * separate, so adjacent cells' borders NO LONGER MERGE — if every cell drew all
+ * four sides, every internal gridline would render at double thickness. So a
+ * cell owns only its RIGHT and BOTTOM edges; the table's own outer border
+ * (--bt-border-outer) supplies the grid's top and left edge. A theme's
+ * --bt-cell-border-top/-left therefore only affect a cell that explicitly opts
+ * in via its own selector — they're kept accepted (not removed) so no existing
+ * theme or user snippet breaks, they just no longer contribute to internal
+ * gridlines, which the -right/-bottom pair fully describes. */
+.bt-render-root .bt-table {
+	margin: 0 !important;
+}
+.bt-render-root .bt-table .bt-th,
+.bt-render-root .bt-table .bt-td {
+	border-top:    var(--bt-cell-border-top,    none) !important;
+	border-right:  var(--bt-cell-border-right,  var(--bt-cell-border, none)) !important;
+	border-bottom: var(--bt-cell-border-bottom, var(--bt-cell-border, none)) !important;
+	border-left:   var(--bt-cell-border-left,   none) !important;
+}
+
+
+/* ── Table title ─────────────────────────────────────────────────────────── */
+/* --bt-title-mb-pull: 主题通过此变量表达"拉近标题与表格距离"的意图（基准默认
+ * -20px，主题可覆盖成别的值）。renderer.ts 负责将 root 上的该变量桥接到 titleEl
+ * （兄弟节点无法直接继承）；桥接在极少数时机（尚未桥接完成）下可能读不到值，
+ * calc() 的 fallback 必须与基准主题默认值一致（-20px），否则会短暂出现标题与
+ * 表格间距变宽的跳变。
+ * --bt-title-mb-adj: JS 在 hover 时设为 -mb-pull（动态抵消，而非固定值），让标题
+ * 紧贴 col-selector 顶部，不会在主题的拉近值之上再叠加一段空隙。
+ * --bt-title-sel-pad: renderer.ts 在创建 titleEl 时设一次、之后不再改动（跟
+ * --bt-sel-pad "只设一次，永不收回" 是同一套道理）——列选择条固定悬浮在表格正上方
+ * SEL_TOTAL 高度那道缝里，标题挪进 root 内部之后这道缝必须由标题自己的
+ * margin-bottom 留出来，而不能再指望 root 的 padding-top（那样只会把标题往下推，
+ * 缝隙留在标题上方而不是标题和表格之间，导致条把标题整个盖住）。*/
+.bt-table-title {
+	text-align: center;
+	font-size: var(--h4-size, 1.1em);
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	margin: 0 0 calc(var(--bt-title-mb-pull, -20px) + var(--bt-title-mb-adj, 0px) + var(--bt-title-sel-pad, 0px));
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+/* The title is rendered like a cell's text, so its paragraph takes the title's own look and adds no space. */
+.bt-table-title p {
+	margin: 0;
+	font: inherit;
+	text-align: inherit;
+}
+/* --bt-title-center-adj (renderer.ts's updateOuterFrame) centers the text over the visible table.
+ * A transform moves no other element, so it cannot change the title/table gap. */
+.bt-table-title > span {
+	display: inline-block;
+	max-width: 100%;
+	transform: translateX(var(--bt-title-center-adj, 0px));
+}
+
+/* ── Table footer ────────────────────────────────────────────────────────── */
+.bt-table-footer p {
+	margin: 0;
+	font: inherit;
+	text-align: inherit;
+}
+.bt-table-footer {
+	text-align: center;
+	/* Flush left, as wide as the table: the add-column strip and the scrollbar track sit to the table's right, so
+	 * centring in the whole row would put the text off the table's middle. */
+	margin: 0;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.4;
+	/* Exactly the table's own rendered width (renderer.ts's footer block), kept live through the layout sync: a
+	 * footer line longer than the table wraps onto more visual lines instead of widening the table's own wrapper
+	 * past it (wrapper's width: max-content otherwise follows whichever of its children is currently widest — see
+	 * .bt-table-wrapper's own comment), and a table wider than the view carries its footer along as it scrolls. */
+	width: var(--bt-footer-width, auto);
+}
+
+.bt-table-footer-line {
+	margin: 0;
+	padding: 0;
+	overflow-wrap: break-word;
+}
+
+/* ── Editable title / footer (click to edit) ─────────────────────────────── */
+.bt-text-editable {
+	cursor: text;
+}
+
+.bt-text-editable:hover {
+	opacity: 0.75;
+}
+
+.bt-inline-editor {
+	display: inline-block;
+	min-width: 60px;
+	max-width: 90%;
+	padding: 1px 6px;
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 3px;
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	white-space: pre-wrap;
+	word-break: break-word;
+	cursor: text;
+}
+
+.bt-inline-editor-multi {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	min-width: unset;
+	resize: vertical;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: none;
+	font-size: var(--font-ui-small);
+	font-family: var(--font-text);
+	text-align: center;
+	box-sizing: border-box;
+}
+
+/* ── Empty-state template banner ─────────────────────────────────────────── */
+.bt-template-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2) var(--size-4-3);
+	box-sizing: border-box;
+	max-width: 100%;
+	padding: var(--size-4-2) var(--size-4-3);
+	margin-bottom: var(--size-4-2);
+	background: color-mix(in srgb, var(--interactive-accent) 8%, transparent);
+	border: 1px dashed var(--interactive-accent);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.bt-template-banner-label {
+	white-space: nowrap;
+}
+
+/* Every button (one per built-in template, plus "insert blank table") is the
+ * same neutral outline at rest — no filled/outlined primary-vs-secondary
+ * distinction anymore now that there can be 3+ equally-valid options. Hover
+ * is the only visual cue, and it's the same thing that drives which preview
+ * is shown below (see bt-template-preview-item) — a button never looks
+ * "selected" while at rest, so it can't be mistaken for an already-active
+ * hover state. */
+.bt-template-btn {
+	padding: 3px var(--size-4-3);
+	border-radius: var(--radius-s);
+	background: transparent;
+	color: var(--interactive-accent);
+	border: 1px solid var(--interactive-accent);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.bt-template-btn:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.bt-template-btns {
+	display: flex;
+	gap: var(--size-4-2);
+	flex: 0 1 auto;
+	min-width: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+/* Set the instant any button triggers an insert — the actual write-back +
+ * Obsidian re-processing this block as non-empty has real latency outside
+ * this plugin's control, so the row is locked (dimmed, inert) rather than
+ * left clickable through that gap, which otherwise reads as unresponsive and
+ * lets a second click fire a second, racing insert. */
+.bt-template-banner.is-inserting {
+	cursor: wait;
+}
+
+.bt-template-banner.is-inserting .bt-template-btns {
+	pointer-events: none;
+	opacity: 0.6;
+}
+
+/* previewHost is a sibling of banner, not a descendant (see tableBlock.ts's
+ * renderEmptyBanner), so it needs the same lock applied directly — otherwise
+ * the rendered preview table underneath stays fully interactive (hover
+ * strips, cell selection) through the whole insert-latency gap. */
+.bt-template-preview-host {
+	position: relative; /* anchors bt-template-preview-lock below */
+}
+
+.bt-template-preview-host.is-inserting {
+	pointer-events: none;
+	opacity: 0.6;
+}
+
+/* See the doc comment above bt-template-preview-lock's creation in
+ * tableBlock.ts — a plain cursor/pointer-events combo on previewHost itself
+ * can't reliably win over a rendered cell's own explicit `cursor: text` edit
+ * hint, nor force a stationary pointer's cursor icon to repaint. This overlay
+ * only exists (and only becomes hit-testable) while is-inserting is set. */
+.bt-template-preview-lock {
+	display: none;
+}
+
+.bt-template-preview-host.is-inserting .bt-template-preview-lock {
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	cursor: wait;
+	pointer-events: auto;
+}
+
+/* Every candidate (each built-in template + the blank-table default size) is
+ * rendered once up front and toggled via .is-active — hovering a button in
+ * .bt-template-btns swaps which one shows, defaulting to the first template. */
+.bt-template-preview-item {
+	display: none;
+}
+
+.bt-template-preview-item.is-active {
+	display: block;
+}
+
+/* The "Import from .xlsx" button has no table content to preview before a
+ * file is even chosen — a plain centered hint instead of a rendered table. */
+.bt-template-preview-text {
+	padding: 2em 1em;
+	text-align: center;
+	color: var(--text-muted);
+}
+
+/* ── Grid size picker (Word/Sheets-style "insert table" hover grid) ───────── */
+/* Mounted on document.body, not as a DOM sibling of the "insert blank table"
+ * button — CONFIRMED necessary via live diagnostics (see gridSizePicker.ts's
+ * doc comment): Obsidian wraps every rendered code block in a `contain:
+ * paint` container, which hijacks the containing block for any
+ * position:fixed/absolute descendant AND clips their paint to its own box —
+ * so nothing short of escaping the DOM subtree entirely avoids both
+ * mispositioning and visual clipping while the block is still a short
+ * empty-state banner. position: fixed with top/left set from the anchor's own
+ * real screen position (gridSizePicker.ts), clamped to the viewport so it
+ * never renders partly off-screen. */
+.bt-grid-picker {
+	position: fixed;
+	top: var(--bt-gp-top, 0px);
+	left: var(--bt-gp-left, 0px);
+	z-index: var(--layer-popover);
+	max-height: var(--bt-gp-maxh, 70vh);
+	padding: var(--size-4-3);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-m);
+	overflow-y: auto;
+}
+
+.bt-gp-caption {
+	text-align: center;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	margin-bottom: var(--size-4-2);
+}
+
+.bt-gp-grid {
+	display: grid;
+	grid-template-columns: repeat(var(--bt-gp-cols, 8), 18px);
+	gap: 2px;
+}
+
+.bt-gp-cell {
+	width: 18px;
+	height: 18px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 2px;
+	background: var(--background-secondary);
+}
+
+.bt-gp-cell.is-active {
+	background: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+}
+
+.bt-gp-custom {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-1);
+	margin-top: var(--size-4-3);
+	padding-top: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.bt-gp-input {
+	width: 42px;
+	text-align: center;
+}
+
+.bt-gp-x {
+	color: var(--text-muted);
+}
+
+.bt-gp-insert-btn {
+	padding: 3px var(--size-4-3);
+	border-radius: var(--radius-s);
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+	border: none;
+	white-space: nowrap;
+}
+
+.bt-gp-insert-btn:hover {
+	background: var(--interactive-accent-hover);
+}
+
+/* ── Control column: autofit · lock · theme ─────────────────────────────── */
+/* Vertical flex column to the left of the row-drag strip.
+ * Hidden by default, revealed on root hover; stays visible when table is locked. */
+.bt-ctrl-col {
+	position: absolute;
+	top:  var(--cc-top,  2px);
+	left: var(--cc-left, -54px);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	opacity: 0;
+	transition: opacity 0.08s;
+	z-index: 11;
+	/* Caps the icon stack to the table's own height (positionCtrlCol,
+	 * renderer.ts) — without this, a short table's icon column overflows
+	 * past its own bottom edge and can get silently clipped by Obsidian's
+	 * live-preview widget container. Scrolls internally instead of losing
+	 * buttons off the bottom once there are more icons than a short table
+	 * has room for. A visible scrollbar on a small hover-reveal icon strip
+	 * reads as clutter, so it's hidden — overflow:auto still responds to
+	 * mouse-wheel scrolling with the cursor over the column regardless of
+	 * whether the scrollbar itself is drawn. */
+	max-height: var(--cc-maxh, none);
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+.bt-ctrl-col::-webkit-scrollbar {
+	display: none;
+}
+/* Same reasoning as .bt-view-resize's own comment above — keyed on the
+ * shell, not root, since the status bar (also part of "the table" for
+ * hover purposes) is root's sibling now, not its descendant. */
+.bt-render-root-shell:hover .bt-ctrl-col { opacity: 1; }
+.bt-ctrl-col.is-locked             { opacity: 1; }   /* stay visible when locked */
+.bt-ctrl-btn {
+	width: var(--bt-sel-cell);
+	height: var(--bt-sel-cell);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	border-radius: var(--radius-s);
+	color: var(--text-faint);
+	transition: background 0.08s, color 0.08s;
+}
+/* Sized off Obsidian's own font-size variable, not a fixed px, so the icon
+ * tracks the user's global font-size/zoom setting the same way the strip's
+ * own text (--font-ui-*, see .bt-sel-cell below) already does — a plain
+ * fixed size was reported as visibly out of step with everything around it
+ * once Obsidian's font size differs from the default (issue #3). */
+.bt-ctrl-btn svg { width: var(--font-ui-small); height: var(--font-ui-small); }
+.bt-ctrl-btn:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.bt-ctrl-btn.is-locked { color: var(--text-warning, var(--color-orange)); }
+
+/* ── Row / column selector strips (Excel-style whole-row/col selection) ─── */
+.bt-col-selector,
+.bt-row-selector {
+	/* position:relative so absolute-positioned .bt-sel-cell children are contained */
+	position: relative;
+	z-index: 10;
+	visibility: hidden;
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 0.08s;
+}
+.bt-col-selector.bt-strip-visible,
+.bt-row-selector.bt-strip-visible {
+	visibility: visible;
+	pointer-events: auto;
+	opacity: 1;
+}
+.bt-sel-cell {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	/* Tracks Obsidian's own font-size/zoom setting instead of a fixed px —
+	 * a row-number/column-letter label that doesn't scale with anything
+	 * around it was reported as feeling too small (issue #3). */
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-faint);
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 3px;
+	cursor: pointer;
+	user-select: none;
+	transition: background 80ms, color 80ms;
+}
+.bt-sel-cell:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 15%, var(--background-secondary));
+	color: var(--text-normal);
+}
+.bt-sel-cell.is-sel {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: var(--interactive-accent);
+}
+/* Inner scroll (horizontal for columns, vertical for rows) is tracked by ONE
+ * `transform` on a shared inner wrapper (`.bt-sel-track`, one per strip), not by
+ * every individual cell. There's one `.bt-sel-cell` per COLUMN/ROW of the whole
+ * table (un-virtualized), so writing the offset into EACH cell's own style —
+ * even via `transform`, which skips layout — still costs a real style
+ * recalculation for every one of them on every scroll frame (measured, 300-row
+ * table: ~8.5ms/frame).
+ *
+ * renderer.ts's positionSelectors sets this transform directly via
+ * `track.style.setProperty('transform', ...)`, deliberately NOT through a CSS
+ * custom property (the usual `setCssProps` pattern elsewhere in this file) — a
+ * custom-property change forces the browser to re-examine style for its WHOLE
+ * descendant subtree regardless of which descendant (if any) actually reads it.
+ * Measured: routing the very same value through a variable cost ~9ms/frame for
+ * that subtree, vs ~0.02ms setting `transform` directly — i.e. the custom
+ * property indirection alone was responsible for nearly all the remaining cost
+ * a plain wrapper transform was supposed to have already eliminated. So this
+ * rule intentionally sets no `transform` at all; look for the `.style.
+ * setProperty` calls in renderer.ts instead.
+ *
+ * A frozen row/column's real cell doesn't move on scroll (position:sticky) — its
+ * selector-strip label/grip/resize-handle shouldn't either, so renderer.ts's
+ * rebuild() parents a frozen one directly under `.bt-col-selector`/
+ * `.bt-row-selector` itself, OUTSIDE the track, instead of inside it — a sibling
+ * of the track, not a descendant, so it never inherits the track's transform in
+ * the first place. `.bt-sel-cell-frozen` no longer needs to override `left`/
+ * `transform` for this reason (both are already identical either way); it's kept
+ * only for the z-index bump below, so a frozen cell — added to its parent before
+ * the (higher-DOM-order) track — still paints ABOVE the track's whole subtree as
+ * non-frozen siblings scroll past underneath. */
+.bt-col-selector .bt-sel-track,
+.bt-row-selector .bt-sel-track {
+	position: absolute;
+	inset: 0;
+}
+/* Col selector: single click-to-select zone spanning the whole strip height
+ * (no separate grip sub-zone — see selectorLayout.ts's own doc comment). The
+ * label glyph itself is still inset to --bt-sel-cell via flex centering on
+ * the base .bt-sel-cell rule above. */
+.bt-col-selector .bt-sel-cell {
+	top: 0; height: var(--bt-sel-unit);
+	left:  var(--cl, 0px);
+	width: var(--cw, 60px);
+}
+.bt-col-selector .bt-sel-cell.bt-sel-cell-frozen {
+	/* The cell is already position:absolute with an opaque background (base
+	 * rule above) — DOM order alone decides paint order otherwise, and a
+	 * frozen cell is added to colSel earlier than the track (whose non-frozen
+	 * cells scroll past it), so without a higher z-index the track's contents
+	 * painted on top as they slid underneath, covering the now-fixed frozen
+	 * label — reported as still being "curtained" even after the position
+	 * fix. z-index 2 matches the real frozen table cells' own z-index for the
+	 * same reason. */
+	z-index: 2;
+}
+/* Row selector: single click-to-select zone spanning the whole strip width. */
+.bt-row-selector .bt-sel-cell {
+	left: 0; width: var(--bt-sel-unit);
+	top:    var(--rt, 0px);
+	height: var(--rh, 30px);
+}
+/* Z-index only — same reasoning as the frozen-column rule above. */
+.bt-row-selector .bt-sel-cell.bt-sel-cell-frozen {
+	z-index: 2;
+}
+
+/* Summary/aggregate row selector cell — icon instead of a row number (it isn't
+ * part of model.rows, so there's no index to show). Sized off --font-ui-smaller
+ * (same reasoning as .bt-ctrl-btn svg above) rather than a fixed px. */
+.bt-sel-agg-cell svg { width: var(--font-ui-smaller); height: var(--font-ui-smaller); }
+
+/* Resize handles living in the selector strips — one per column / row.
+ * Positioned at each column's right edge / row's bottom edge. Work regardless
+ * of cell merges since they read <col>/<tr> geometry. */
+/* z-index 3, above the label cells (2 when frozen). A resize seam is 9px wide
+ * and must be grabbable along the boundary's whole length, so it has to win
+ * over whatever is drawn either side of it. At 1 it lost to a frozen label
+ * cell — which used to occupy only part of the strip's band when the strip
+ * still split grip/label sub-zones — leaving the seam grabbable only in part
+ * of it, reported as column resize working "只在 A 的右上角和右下角". Non-frozen
+ * labels have no z-index of their own, so the seam already won there; this
+ * only ever affected frozen rows/columns.
+ *
+ * A first attempt at this was reverted because Obsidian hung: raising the seam
+ * made it receive mouseenter along the whole boundary for the first time, which
+ * reaches setupColResize's makeColLine (renderResize.ts) on essentially every
+ * pointer move across a seam. That path is pre-existing — the z-index only
+ * exposed it — and the churn it fed has since been cut off at the source:
+ * applyFreeze is now idempotent, so pointer movement over a settled table
+ * performs zero style writes (measured: sweeping six seams six times went from
+ * hundreds of writes on a single cell to 0). The hang itself was never
+ * reproduced in the harness across every dpr and layout mode tried, so this
+ * remains the one part of the fix resting on the user's testing rather than on a
+ * test. */
+/* translateX(-50%) centers the seam on the boundary. Scroll-tracking is NOT part
+ * of this element's own transform any more — a non-frozen handle lives inside
+ * `.bt-sel-track` (which carries the scroll-tracking transform itself, set
+ * directly from JS — see that class's own comment), a frozen one lives
+ * directly under `.bt-col-selector` instead (see the .bt-sel-track comment
+ * above) — so this same -50%-only transform is correct for both, and there's no
+ * separate `.bt-sel-cell-frozen` override needed here at all (unlike the label
+ * cells above, resize handles don't need z-index either: the base rule's z-index
+ * 3 already wins over everything, frozen or not). */
+.bt-sel-resize-col {
+	position: absolute;
+	top: 0;
+	height: var(--bt-sel-unit); /* spans full col-selector height */
+	width: 9px;
+	left: var(--rx, 0px);
+	transform: translateX(-50%);
+	cursor: col-resize;
+	z-index: 3;
+}
+.bt-sel-resize-row {
+	position: absolute;
+	left: 0;
+	width: var(--bt-sel-unit); /* spans full row-selector width */
+	height: 9px;
+	top: var(--ry, 0px);
+	transform: translateY(-50%);
+	cursor: row-resize;
+	z-index: 3; /* mirror of the column seam above */
+}
+.bt-sel-resize-hidden {
+	display: none;
+}
+
+/* ── Edge-hover add strips ─────────────────────────────────────────────────── */
+.bt-edge-add-row,
+.bt-edge-add-col {
+	box-sizing: border-box;
+	z-index: 10;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	visibility: hidden;
+	pointer-events: none;
+	transition: visibility 0s, opacity 0.1s;
+	opacity: 0;
+	background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	border: 1.5px dashed var(--interactive-accent);
+	border-radius: var(--radius-s);
+	color: var(--interactive-accent);
+	user-select: none;
+}
+
+.bt-edge-add-row.bt-strip-visible,
+.bt-edge-add-col.bt-strip-visible {
+	visibility: visible;
+	pointer-events: auto;
+	opacity: 1;
+}
+
+/* Unlike addColBtn (below), addRowBtn is a normal-flow sibling of <table>
+ * inside .bt-table-wrapper (the real scroll container) — position:sticky
+ * pins it to the wrapper's visible viewport on all three of these edges at
+ * once: bottom (always above the horizontal scrollbar — sticky resolves
+ * against the padding edge, the scrollbar sits outside it) and left+right
+ * (stretches to exactly the visible width and stays there through
+ * horizontal scroll, the same trick a "sticky full-width bottom bar" uses
+ * in a horizontally-scrolling container). No JS position math for the
+ * sticky tracking itself — see the comment at its creation in renderer.ts.
+ *
+ * --strip-max-width (JS-set, positionEdgeStrips) caps + margin-inline:auto
+ * centers this within that viewport-tracking span, matching contentRow's own
+ * (table + addColBtn) rendered width instead of always stretching to the
+ * full visible width. Without it, a manual view width WIDER than the table
+ * currently needs (e.g. right after "auto-fit columns" shrinks them) left
+ * this bar stretched across dead space while the (now correctly centered,
+ * see .bt-table-content-row's own comment) table sat much narrower inside
+ * it — reported as ugly. This is a plain `max-width`, not a fixed width: for
+ * a WIDE table that itself needs horizontal scroll, contentRow's width
+ * naturally exceeds the visible viewport, so the cap is a no-op and left:0;
+ * right:0 alone determines the rendered width exactly as before — confirmed
+ * in a repro that this doesn't reintroduce the "+ stops tracking scroll"
+ * class of bug the sticky redesign fixed originally. */
+.bt-edge-add-row {
+	position: sticky;
+	cursor: pointer;
+	bottom: 0;
+	left:   0;
+	right:  0;
+	/* Body only: content-row width minus the column adder and vertical scrollbar
+	 * that sit to its right; the shift restores the content row's own centering. */
+	width: calc(min(var(--strip-max-width, 100%), 100%) - 2 * var(--bt-sel-unit));
+	margin-inline: auto;
+	translate: calc(-1 * var(--bt-sel-unit));
+	/* --bt-sel-unit — matches the toolbar/selector/vertical-scrollbar width so
+	 * every left/right-side strip in the symmetry design shares one size. */
+	height: var(--bt-sel-unit);
+}
+
+/* addColBtn is a flex sibling of <table> inside .bt-table-content-row (see
+ * that rule above) — sticky top/right pins it to the wrapper's visible right
+ * edge and keeps it above the horizontal scroll position, exactly the
+ * horizontal-axis mirror of addRowBtn's bottom/left/right above: sticky right
+ * resolves against the padding edge, so it stays BEFORE the vertical
+ * scrollbar (which sits outside the padding box), and top tracks vertical
+ * inner-scroll the same way frozen headers do.
+ *
+ * Height still comes from JS (renderer.ts's positionEdgeStrips, --strip-height
+ * = the clamped visible table height) rather than flex stretch — tried
+ * `align-self: stretch` first (inheriting <table>'s own rendered height with
+ * zero JS), but that sets addColBtn's height to the table's FULL scrollable
+ * content height, not just the visible slice. A sticky box exactly as tall as
+ * the entire scrollable range has no shorter-than-content box left to move
+ * within, so `top: 0` had nothing to stick against and silently stopped
+ * tracking scroll (confirmed by measuring it scroll away in a repro) — this
+ * is why `align-self: flex-start` opts it out of the container's default
+ * stretch, and why the height still needs the same clamp-to-visible-height
+ * math the JS already did for the old fully-absolute version. Real savings
+ * over that version: no left/top JS at all, and height only needs recomputing
+ * on resize, not every scroll frame.
+ *
+ * Width is a constant 18px, not toggled to 0 at rest like an earlier version
+ * of this rule did — that version's own reasoning ("a WIDTH change here
+ * doesn't touch root's height, so it can't reintroduce the sheet-tab-bar-
+ * jump problem a height toggle would... it's the same hover-reservation
+ * pattern the row-selector/ctrl-column strips already use") missed that
+ * this element, unlike those two, is a real in-flow flex CHILD of
+ * .bt-table-content-row (position:absolute for the selector/ctrl-column
+ * strips takes them out of flow entirely, so a size change on THEM can't
+ * affect their container's own size at all — not true here). .content-row
+ * is width:max-content and .bt-table-wrapper centers via margin-inline:auto,
+ * so toggling this width still shifted the whole (centered) table sideways
+ * on hover exactly like the height-toggle bug on the vertical axis — just
+ * reported later, once that one was already fixed ("选择器先出来，此时表格
+ * 没动，然后增加行列按钮出现，表格又左移了"). Reserving the width
+ * permanently and only toggling visibility/opacity (the shared
+ * .bt-edge-add-row/.bt-edge-add-col rule above) fixes it the same way the
+ * permanent --bt-sel-pad reservation fixed the vertical case — visibility:
+ * hidden still occupies its layout box, so nothing here ever needs to grow
+ * on hover at all. */
+.bt-edge-add-col {
+	position:   sticky;
+	cursor:     pointer;
+	top:        0;
+	/* Offset by the vertical scrollbar's own width (.bt-view-scroll, its next
+	 * flex sibling in .bt-table-content-row — see that rule's own comment) so
+	 * the two sit side by side instead of both pinning to right:0 and
+	 * overlapping. */
+	right:      var(--bt-sel-unit);
+	align-self: flex-start;
+	/* --bt-sel-unit — see .bt-edge-add-row's own comment. */
+	width:      var(--bt-sel-unit);
+	height:     var(--strip-height, 40px);
+	overflow:   hidden;
+}
+
+/* ── Vertical scrollbar — right-side mirror of the row selector's left-side
+ * pairing with the toolbar, replacing the native vertical scrollbar the
+ * wrapper used to draw. A flex sibling of <table>/addColBtn in
+ * .bt-table-content-row (same reasoning as addColBtn's own creation comment
+ * in renderer.ts — a real flex child permanently reserves its own layout
+ * width via flex-shrink:0 below, instead of a JS-toggled size that would
+ * shift the table sideways on hover, the exact bug class documented on
+ * .bt-edge-add-col above). Visibility mirrors .bt-ctrl-col EXACTLY (hover on
+ * unlocked, permanent on locked) — the two are the left/right pair the
+ * symmetry design pairs at every state. */
+.bt-view-scroll {
+	position:   sticky;
+	top:        0;
+	right:      0;
+	align-self: flex-start;
+	width:      var(--bt-sel-unit);
+	height:     var(--strip-height, 40px);
+	display:    flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transition: opacity 0.08s;
+}
+.bt-render-root-shell:hover .bt-view-scroll { opacity: 1; }
+.bt-view-scroll.is-locked                   { opacity: 1; }
+.bt-view-scroll-track {
+	position: relative;
+	width: 6px;
+	height: 100%;
+	background: var(--background-modifier-border);
+	border-radius: 3px;
+}
+/* Top/height are JS-set (renderer.ts's syncVScrollThumb), mirroring the real
+ * wrapper's scrollTop/scrollHeight/clientHeight — vertical analogue of
+ * .bt-status-scroll-thumb. */
+.bt-view-scroll-thumb {
+	position: absolute;
+	left: 0;
+	top: var(--bt-view-thumb-t, 0px);
+	width: 100%;
+	height: var(--bt-view-thumb-h, 30%);
+	background: var(--text-faint);
+	border-radius: 3px;
+	cursor: pointer;
+}
+.bt-view-scroll-thumb:hover {
+	background: var(--text-muted);
+}
+/* No overflow to scroll — same "fill the whole track instead of disappearing"
+ * treatment as .bt-status-scroll-empty (see its own comment). */
+.bt-view-scroll.bt-view-scroll-empty .bt-view-scroll-thumb {
+	cursor: default;
+	pointer-events: none;
+}
+
+.bt-edge-add-row:hover,
+.bt-edge-add-col:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+}
+
+.bt-edge-plus {
+	font-size: 13px;
+	font-weight: bold;
+	line-height: 1;
+}
+
+/* ── Row/column reorder via Ctrl/Cmd+drag on the selector strip ──────────────
+ * No dedicated grip element any more — the whole selector cell is both the
+ * click-to-select target and (with Ctrl/Cmd held) the reorder handle. CSS has
+ * no reliable way to detect a held modifier key on hover, so there's no
+ * cursor affordance before the drag starts (aria-label on .bt-sel-cell itself
+ * documents the gesture for assistive tech); once a reorder drag is actually
+ * under way the dragged cell dims, same visual language the old drag-grip
+ * gave. */
+.bt-sel-cell.bt-dragging {
+	cursor: grabbing;
+	opacity: 0.6;
+}
+
+/* ── Row height: height on td/th acts as minimum row height ─────────────── */
+.bt-table .bt-th,
+.bt-table .bt-td {
+	height: var(--bt-row-height, auto);
+}
+
+/* Column / row resize is handled by the selector-strip handles (.bt-sel-resize-*). */
+
+/* Full-column / full-row indicator line; --bt-ri-opacity set via setCssProps (hover: 0.4, drag: 0.75).
+ * position:absolute, a child of .bt-table-content-row (its offsetParent, via
+ * that element's own position:relative below) rather than a viewport-fixed
+ * overlay on document.body — this makes the line share the table's own
+ * clipping ancestor (.bt-table-wrapper's overflow), so it gets cut off
+ * exactly where the table itself does, for free, instead of needing its own
+ * viewport-rect math to reproduce that boundary (renderResize.ts). */
+.bt-resize-indicator {
+	position: absolute;
+	z-index: var(--layer-popover);
+	pointer-events: none;
+	background: var(--interactive-accent);
+	opacity: var(--bt-ri-opacity, 0.75);
+}
+
+.bt-resize-indicator-col {
+	top:    var(--ri-top,  0px);
+	left:   var(--ri-x,   0px);
+	width:  4px;
+	height: var(--ri-height, 100px);
+	transform: translateX(-2px);
+}
+
+.bt-resize-indicator-row {
+	left:   var(--ri-left,  0px);
+	top:    var(--ri-y,     0px);
+	width:  var(--ri-width, 100px);
+	height: 4px;
+	transform: translateY(-2px);
+}
+
+/* Drop indicators — must win over the --bt-cell-border block above, which sets
+ * border-top/left with !important (default: none). Matching its !important AND
+ * its .bt-render-root prefix (for equal-or-higher specificity among !important
+ * rules — !important doesn't bypass specificity, it only raises the priority
+ * *bracket* the comparison happens in) is required, not just adding !important. */
+/* Row reorder: horizontal line at the top of the target row */
+.bt-render-root .bt-table tr.bt-drop-before > td,
+.bt-render-root .bt-table tr.bt-drop-before > th {
+	border-top: 2px solid var(--interactive-accent) !important;
+}
+/* Col reorder: vertical line on the left edge of every cell in the target col */
+.bt-render-root .bt-table td.bt-col-drop-before,
+.bt-render-root .bt-table th.bt-col-drop-before {
+	border-left: 2px solid var(--interactive-accent) !important;
+}
+
+/* Dragging state */
+.bt-table .bt-dragging {
+	opacity: 0.4;
+}
+
+/* Quick-customize variable surface: a theme/user snippet only needs to set these
+ * four (plus --bt-cell-border above) to restyle the table without touching any
+ * selector — the rest of the table's look is base styles.css's responsibility.
+ *   --bt-border-outer  none                          → table's own outer edge
+ *   --bt-cell-bg        transparent                  → data cell background
+ *   --bt-header-bg      var(--background-secondary)  → header cell background
+ * (See the --bt-cell-border block above for the inner/gridline equivalent.)
+ * Five more are applied inline by renderFreeze.ts (see its VISUAL MODEL note
+ * for why the frozen region is a plain opaque block with a neutral frame,
+ * not a per-cell replica of the theme's gridlines) — a theme/snippet can set
+ * any of them to restyle the frozen region without touching a selector:
+ *   --bt-frozen-bg           var(--background-primary)    → frozen data cell background
+ *   --bt-frozen-header-bg    var(--background-secondary)  → frozen header cell background
+ *   --bt-frozen-divider      var(--background-modifier-border)  → the frozen block's frame + seam line
+ *   --bt-frozen-row-shadow  inset 0 -6px 6px -6px rgba(0,0,0,0.3)  → elevation shadow at the frozen-row/scroll seam
+ *   --bt-frozen-col-shadow  inset -6px 0 6px -6px rgba(0,0,0,0.3)  → elevation shadow at the frozen-col/scroll seam
+ * --bt-frozen-bg/-header-bg are deliberately separate from --bt-cell-bg/
+ * --bt-header-bg above — those express "what should a normal cell look
+ * like" (academic.css sets them to `none`), but a frozen cell needs real
+ * opacity to occlude scrolling content underneath regardless of what a
+ * theme wants for normal cells; reusing the normal-cell variable inherited
+ * academic's `none`, which isn't a valid background-color, silently
+ * dropping the whole opacity rule under that theme specifically.
+ * --bt-frozen-row-shadow/-col-shadow must stay `inset` — Chromium/WebKit
+ * don't paint a non-inset box-shadow on a table cell once border-collapse:
+ * collapse is set. To disable either, set it to a zero-size transparent
+ * shadow (`0 0 0 0 transparent`) — not `none`, which is only valid as an
+ * entire box-shadow value and would invalidate the frame/seam lines it's
+ * combined with on the same cell (see renderFreeze.ts's addBoxShadow). */
+.bt-table {
+	/* The grid is ours, not the theme's: a cell owns only its right and bottom edge (see the one-border-per-edge
+	 * rule above), so the table's own border is the grid's top and left edge, and a theme rule that styles tables
+	 * (Minimal's `.markdown-source-view.mod-cm6 table`, two classes and an element) must not decide whether it is
+	 * drawn. !important, like the table's collapse mode and the cells' borders. */
+	border: var(--bt-border-outer, none) !important;
+	/* SEPARATE, NOT COLLAPSE — this is a load-bearing choice for frozen
+	 * rows/columns, not a style preference. Under border-collapse: collapse a
+	 * shared cell edge stops belonging to either cell: the TABLE paints one
+	 * merged line, at the position the table's own layout puts it. A frozen cell
+	 * is position:sticky, so during scroll it sits somewhere the table's layout
+	 * doesn't know about — and its gridlines, being the table's to paint, stay
+	 * behind and scroll away. Measured: the frozen block rendered perfectly at
+	 * rest and lost every internal gridline the moment the wrapper scrolled
+	 * horizontally (reported as "A/B/C 三列的列线都没有"). No amount of
+	 * specificity or !important can fix that — the lines aren't the cell's to
+	 * begin with. In separate mode each border belongs to its own cell's box and
+	 * therefore travels with it when it sticks, which is why the whole class of
+	 * "frozen region loses/misplaces its lines during scroll" bugs (two prior
+	 * rounds of it, see tmp/architecture-freeze-*.md) disappears here rather
+	 * than needing a per-theme patch.
+	 *
+	 * border-spacing: 0 keeps the rendered geometry identical to collapse mode
+	 * (no gaps between cells), and the base cell rule above draws only
+	 * right+bottom borders so nothing doubles up now that edges no longer merge.
+	 *
+	 * An earlier attempt at separate mode was reverted for producing doubled
+	 * and missing lines — that attempt kept all four borders on every cell,
+	 * which is exactly what doubles every internal line once merging stops. The
+	 * one-border-per-edge rule above is what makes it work.
+	 *
+	 * !important IS LOAD-BEARING, not defensive habit: Obsidian sets
+	 * border-collapse: collapse on markdown tables through a `.markdown-rendered
+	 * table` style selector (specificity 0,1,1), which outranks this rule's
+	 * `.bt-table` (0,1,0). Without !important our declaration loses in the real
+	 * app while winning in isolation — the table stayed collapsed in the user's
+	 * vault, so every frozen-region line bug this switch is meant to fix was
+	 * still there, with the whole test suite green. (The harness now carries
+	 * Obsidian's competing rules for exactly this reason — see
+	 * test/e2e/common/obsidian-vars.css.) */
+	border-collapse: separate !important;
+	border-spacing: 0 !important;
+	table-layout: auto; /* JS switches to fixed + sets inline width when any column has an explicit width */
+	font-size: var(--font-ui-medium);
+	/* Measured via getComputedStyle (not found in any rule of ours, so this is
+	 * Obsidian's own base CSS for markdown tables bleeding through — we never
+	 * needed to override it before, since it only started mattering once a
+	 * descendant used position:sticky): <table> itself was computing overflow
+	 * as hidden/hidden. Any ancestor with non-visible overflow between a
+	 * sticky element and its intended scroll container hijacks the sticky
+	 * reference frame (same mechanism as the wrapper/root fixes above) — this
+	 * one sits closer to the frozen <tr> than either of those, so it wins
+	 * regardless of what they're set to. Force it back to visible explicitly;
+	 * !important since we don't know if the source rule uses it. */
+	overflow: visible !important;
+}
+/* The table's own outer top/left border suppression (needed once row/col
+ * freeze is active — see renderFreeze.ts's module doc comment) is applied as
+ * an inline style directly on <table>, not a class-toggled rule here — same
+ * "inline beats any stylesheet specificity, permanently" reasoning as every
+ * other freeze override, see that file. */
+
+
+/* Use .bt-table prefix to outweigh Obsidian theme selectors. Doubled: Obsidian's editor rule
+ * (.markdown-source-view.mod-cm6 td) is stronger than a single .bt-table, and used to make the
+ * cells 4px tighter there than in reading view. --bt-cell-pad-y is the user's setting, written on
+ * <body> by the plugin; 4px when absent. */
+.bt-table.bt-table .bt-th,
+.bt-table.bt-table .bt-td {
+	padding: var(--bt-cell-pad-y, 4px) var(--size-4-3);
+	border: 1px solid var(--table-border-color, var(--background-modifier-border));
+	vertical-align: middle;
+	min-width: 40px;
+	text-align: center;
+	/* A cell with no content renders no <p> at all, so it has no line box and
+	 * collapses to just its padding — visibly shorter than a same-font-size cell
+	 * that DOES have one line of text (padding + line-height). min-height here
+	 * reserves that line's worth of space regardless of content, so a brand-new
+	 * empty row (insert-row / split-cell's new row) isn't visibly thinner than
+	 * every other row. 1em is relative to the cell's OWN font-size, so this
+	 * still tracks a per-cell/-row font-size override (--bt-cell-font-size),
+	 * not just the theme default. 1.4 matches the line-height already used for
+	 * this plugin's own title/footer text (see .bt-table-title above).
+	 */
+	min-height: 1.4em;
+}
+/* Obsidian's own reading-view/live-preview table CSS trims a row's first cell's
+ * leading padding (and, by the same convention, the last cell's trailing padding)
+ * to sit flush with the surrounding note text — via
+ * ".markdown-preview-view td:first-child { padding-inline-start: ... }", confirmed
+ * live via the browser's own matched-rules inspection (this exact selector, from
+ * Obsidian's injected stylesheet, was the one actually winning). Its specificity
+ * (2 classes + a pseudo-class + an element selector) already beats the base rule
+ * above (2 classes only) on its own — no !important, no load-order luck involved.
+ * Reported: a table's own first-column cells rendered visibly off-center — the
+ * text itself was correctly centered WITHIN that half-trimmed padding box, so
+ * nothing about alignment resolution was wrong, only the box it was centered in.
+ * Fixed by out-specificity-ing Obsidian's rule instead of overriding with
+ * !important (Obsidian's developer policy discourages it): repeating .bt-table
+ * adds one more class to this selector's own count, for a plain, order-independent
+ * specificity win — same padding-inline-start/-end vocabulary Obsidian's own rule
+ * uses, not the physical padding-left/-right shorthand, so this stays correct
+ * under RTL too. Never reproducible in this plugin's own e2e harness:
+ * obsidian-vars.css deliberately stubs only the competing declarations earlier
+ * bugs needed (border-collapse), not this one — confirmed solely via the
+ * reporter's own live DOM (getComputedStyle + a matched-CSSRules dump).
+ */
+.bt-table.bt-table .bt-td:first-child,
+.bt-table.bt-table .bt-th:first-child {
+	padding-inline-start: var(--size-4-3);
+}
+.bt-table.bt-table .bt-td:last-child,
+.bt-table.bt-table .bt-th:last-child {
+	padding-inline-end: var(--size-4-3);
+}
+
+/* !important: Obsidian's own reading-view table CSS styles bare <tr>/<td>
+ * elements directly (zebra striping, native hover) — without this, that
+ * bleeds through our own (by-default transparent) cell background instead
+ * of staying purely opt-in per rich-table theme. See the <tr> reset below
+ * for the other half of the same fix.
+ *
+ * A theme wanting a flat, uniform cell/header background (no background at
+ * all, or one solid color) should set --bt-cell-bg/--bt-header-bg on its own
+ * .bt-render-root.bt-theme-xxx (see academic.css) rather than writing a
+ * competing .bt-td/.bt-th selector — that flows straight through this one
+ * rule with zero specificity/!important fight, and keeps "add a simple
+ * theme" from needing to know this rule exists at all. Only a theme whose
+ * look genuinely isn't a flat value (plain.css's per-row zebra tint, which
+ * differs by row) has to fall back to its own selector, and MUST mark it
+ * !important to still win here — see plain.css's zebra rule for why. */
+.bt-table .bt-td {
+	background-color: var(--bt-cell-bg, transparent) !important;
+}
+
+.bt-table .bt-th {
+	background-color: var(--bt-header-bg, var(--background-secondary)) !important;
+	font-weight: var(--font-semibold);
+}
+
+/* A row a header split absorbs into <thead> (see computeHeaderRowSpan in
+ * renderGridHelpers.ts) stays a real .bt-td data cell — sortable/editable/
+ * filterable exactly like any other row — but the user sees it as a second
+ * header line, so it should still look like one. Without this, such a row
+ * fell back to the plain .bt-td rule above (transparent/--bt-cell-bg)
+ * instead of matching row 1's header background, even though no explicit
+ * per-cell style was ever involved on either side. Higher specificity
+ * (.bt-table.bt-table, the same doubling used for :first-child/:last-child
+ * padding above) wins over the plain .bt-td rule regardless of source order. */
+.bt-table.bt-table thead .bt-td {
+	background-color: var(--bt-header-bg, var(--background-secondary)) !important;
+	font-weight: var(--font-semibold);
+}
+
+/* The <tr> itself never gets a background of its own — Obsidian's reading-
+ * view CSS otherwise paints one directly (zebra striping, row hover), which
+ * would show through any cell whose own background resolves to transparent.
+ * The hover highlight below (see comment there) deliberately targets
+ * individual cells, not the <tr>, for the same reason. */
+.bt-render-root .bt-table tbody tr,
+.bt-render-root .bt-table thead tr {
+	background: none !important;
+}
+
+/* Row/cell hover highlight is entirely JS-driven (renderer.ts's table
+ * `mouseover` handler) — no CSS classes or rules live here. Originally this
+ * WAS a CSS-class + `background` approach (bt-row-hover/bt-cell-hover), but
+ * that never painted on a frozen cell or any cell with a user-set per-cell
+ * background color: both set `background-color` inline with 'important'
+ * priority, which always beats a stylesheet rule's own !important regardless
+ * of specificity — so the hover tint was silently invisible on exactly the
+ * cells most likely to need a visible "this is the hovered row/column"
+ * signal. Replaced with an inline `box-shadow` tint instead (see renderer.ts)
+ * — box-shadow paints in a layer after background regardless of who set the
+ * background or with what priority, so it can't be blocked the same way. */
+
+/* Summary/aggregate rows — visually distinct from data rows. border-top on
+ * every row (not just the first) is intentional: border-collapse merges
+ * adjacent rows' borders into one shared line either way, so this reads as a
+ * single rule above the summary block and a thin divider between its rows.
+ * !important + .bt-render-root prefix: must win over the --bt-cell-border
+ * block above, same reasoning as the drag-reorder drop indicator below.
+ * background-color also needs !important + the extra .bt-td.bt-agg-td
+ * compound (agg cells carry both classes) — otherwise it ties with the base
+ * .bt-table .bt-td rule (also 2 classes, also !important) and would only win
+ * by source order, which is fragile. */
+.bt-table .bt-td.bt-agg-td {
+	background-color: var(--background-secondary-alt, var(--background-secondary)) !important;
+	font-weight: var(--font-semibold);
+}
+.bt-render-root .bt-table .bt-agg-td {
+	border-top: 2px solid var(--background-modifier-border) !important;
+}
+.bt-table .bt-agg-label {
+	color: var(--text-muted);
+	font-weight: var(--font-normal);
+	margin-right: 4px;
+}
+
+/* ── Frozen rows/columns ────────────────────────────────────────────────── */
+/* Gridlines inside the frozen block are handled by .bt-table's
+ * border-collapse: separate + the one-border-per-edge cell rule (see both
+ * comments above) — a border has to belong to the cell itself to travel with it
+ * when it sticks. Only the frozen block's outer frame and the seam against the
+ * scrolling region are synthetic (box-shadow, in renderFreeze.ts): the frame
+ * because the table's real outer border lives on <table>, which scrolls away;
+ * the seam because it also carries an elevation shadow so the block reads as
+ * floating above the scrolling content. */
+/* --bt-frozen-top/-left are set by renderFreeze.ts's live geometry walk (row
+ * heights / column widths can change at any time, so these are recomputed,
+ * not fixed values).
+ *
+ * ROW-FREEZE STICKS EACH CELL, NOT THE <tr>. Sticking the <tr> instead is
+ * tempting (one sticky point per row instead of N) and was how this worked
+ * until a measured bug forced it back: `position: sticky` creates a stacking
+ * context UNCONDITIONALLY (unlike relative/absolute, it doesn't need a z-index
+ * to do so). So a sticky <tr> is an atomic paint unit — every cell in a LATER
+ * frozen row paints above every cell in an EARLIER one, and no z-index on a
+ * cell can escape its own row's box. That is invisible while each row's cells
+ * stay inside their own band, and breaks the moment one doesn't: a rowSpan
+ * merge anchored in row R visually occupies row R+1's band, so row R+1's
+ * opaque, horizontally-scrolling cells slid over the merge's lower half during
+ * scroll (reported as "合并单元格内容 aaa 有部分被遮挡" plus the merge's bottom
+ * seam appearing at half length — measured as the covered half, not a paint
+ * glitch). Per-cell sticky puts every frozen cell in ONE shared stacking
+ * context, where the z-index tiers below actually decide the outcome.
+ *
+ * Column-freeze was always per-cell (a <col> can't be positioned), so this
+ * makes both axes consistent rather than introducing a new pattern. */
+/* z-index tiers, now all in one stacking context: a frozen ROW must sit above a
+ * frozen COLUMN (so a corner cell isn't covered by the frozen-column cells of
+ * scrolling rows sliding up underneath), and a corner cell — frozen on both
+ * axes — must sit above both, since it's the one cell a scrolling neighbour can
+ * reach from either direction. */
+.bt-render-root .bt-table .bt-td.bt-frozen-row,
+.bt-render-root .bt-table .bt-th.bt-frozen-row {
+	position: sticky;
+	top: var(--bt-frozen-top, 0px);
+	z-index: 3;
+}
+.bt-render-root .bt-table .bt-td.bt-frozen-row.bt-frozen-col,
+.bt-render-root .bt-table .bt-th.bt-frozen-row.bt-frozen-col {
+	z-index: 4;
+}
+.bt-render-root .bt-table .bt-td.bt-frozen-col,
+.bt-render-root .bt-table .bt-th.bt-frozen-col {
+	position: sticky;
+	left: var(--bt-frozen-left, 0px);
+	z-index: 2;
+}
+/* HISTORY, to stop a wrong diagnosis being re-derived: the three symptoms this
+ * whole section now guards against (frozen block's column lines vanishing on
+ * scroll, a merged cell's text half-covered, the block's bottom seam only half
+ * drawn) were once attributed to a "Chromium nested-position:sticky compositing
+ * bug" on cells frozen along both axes, and left as a known limitation. That was
+ * wrong. Measuring the frozen block's pixels — which must be invariant under
+ * scroll, since the block is by definition pinned — found three ordinary,
+ * fixable causes in this codebase, none of them a browser defect:
+ *   1. --bt-frozen-left/-top were accumulated from 0, ignoring where the first
+ *      cell actually sits inside the table's own border, so the whole block
+ *      jumped exactly 1px the moment it stuck (renderFreeze.ts now measures each
+ *      row's/column's true layout offset instead of accumulating).
+ *   2. collapsed borders belong to the table, not the cell, so they can't follow
+ *      a sticky cell → border-collapse: separate (see .bt-table above).
+ *   3. a sticky <tr> is an unconditional stacking context, so later frozen rows
+ *      painted over earlier ones → per-cell sticky (see above).
+ * The five CSS mitigations tried against the compositing theory (explicit top on
+ * the corner cell, dropping the elevation shadow, will-change: transform,
+ * transform: translateZ(0), isolation: isolate) all failed because all five
+ * address paint ORDER, and none of the three real causes was about paint order.
+ * See test/e2e/issues/freeze-merge-corruption for the reproduction. */
+/* Everything else a frozen row/column needs — border suppression, opaque
+ * background, the synthetic border/elevation box-shadow — is applied as an
+ * INLINE style with 'important' priority directly in renderFreeze.ts, not as
+ * a stylesheet rule here. That's a deliberate architecture choice, not an
+ * oversight: a stylesheet rule has to out-specificity every theme's own
+ * selectors, one at a time, forever, and this broke twice in practice (grid
+ * theme's `thead .bt-th` border-bottom, then academic theme's box-shadow-
+ * based toprule/midrule — fixing the second by adding !important to an
+ * already-!important stylesheet rule surfaced a NEW conflict rather than
+ * actually ending the pattern). Inline + 'important' beats ANY stylesheet
+ * rule's 'important' regardless of that rule's specificity, permanently —
+ * the same guarantee this codebase already relies on for "a user's own
+ * per-cell style always wins over theme decoration" (applyResolvedStyle,
+ * see "Theme system" in CLAUDE.md). See renderFreeze.ts's module doc comment
+ * for the full reasoning. */
+
+/* Column alignment overrides */
+.bt-table .bt-align-left   { text-align: left; }
+.bt-table .bt-align-center { text-align: center; }
+.bt-table .bt-align-right  { text-align: right; }
+
+/* Style rule helpers */
+.bt-table .bt-bold   { font-weight: bold; }
+/* A host/theme link rule that sets its own font-weight must not stop a bold cell from bolding its links. */
+.bt-table.bt-table .bt-bold a { font-weight: inherit; }
+.bt-table .bt-italic { font-style: italic; }
+
+/* MarkdownRenderer wraps content in <div.markdown-rendered> inside each cell.
+ * Override Obsidian's spacing CSS variables so themes can't add gaps via var(). */
+.bt-table .bt-td,
+.bt-table .bt-th {
+	--p-spacing: 0px;
+	--list-spacing: 0px;
+	--list-spacing-bt: 0px;
+	--list-item-spacing: 0px; /* theme variable used by custom CSS snippets */
+	--list-indent: 1.4em;
+}
+.bt-table .bt-td p,
+.bt-table .bt-th p {
+	margin: 0;
+	text-align: inherit;
+	/* Set by applyCodeLineHeightFix (renderAutofit.ts) only when this table
+	 * actually has inline code whose own rendered height needs more room than
+	 * the theme's line-height gives it — falls through to the theme's own
+	 * value (inherited, untouched) for every table that never needs this. */
+	line-height: var(--bt-cell-line-height, inherit);
+}
+/* An image is inline and rests on the text baseline, which leaves the strip below a line of text under it, so
+ * it sat above the middle of its cell. Doubled class: Obsidian styles images in tables with more specificity. */
+.bt-table.bt-table .bt-td img,
+.bt-table.bt-table .bt-th img {
+	vertical-align: middle;
+}
+/* bt-list-block: inline-block so the list centers as a unit while items stay left-aligned */
+.bt-table .bt-td .bt-list-block,
+.bt-table .bt-th .bt-list-block {
+	display: inline-block;
+	text-align: left;
+}
+/* Code blocks: inline-block so the block centers as a unit (follows column alignment)
+ * while code text itself is always left-aligned and indentation is preserved.
+ * !important needed — themes often override pre display and text-align. */
+.bt-table .bt-td pre,
+.bt-table .bt-th pre {
+	display: inline-block !important;
+	text-align: left !important;
+	max-width: 100%;
+	box-sizing: border-box;
+	white-space: pre !important;
+	overflow-x: auto;
+}
+/* Cell editor is always left-aligned so code indentation is visible while typing. It wraps the way its column does:
+ * inside the column's width, or on one line in a column that does not wrap (which the browser widens as it grows).
+ * Real newlines (Shift+Enter) are line breaks either way. */
+.bt-table .bt-td .bt-cell-editor,
+.bt-table .bt-th .bt-cell-editor {
+	text-align: left;
+	white-space: pre-wrap;
+}
+.bt-table :is(.bt-td, .bt-th).bt-col-nowrap .bt-cell-editor {
+	white-space: pre;
+}
+.bt-table .bt-td .bt-list-marker,
+.bt-table .bt-th .bt-list-marker {
+	user-select: none;
+}
+/* A nested item is pushed in by its depth; the marker carries the indent so items stay on one line. */
+.bt-table .bt-td .bt-list-marker[style*="--bt-list-depth"],
+.bt-table .bt-th .bt-list-marker[style*="--bt-list-depth"] {
+	margin-left: calc(var(--bt-list-depth) * 1.5em);
+}
+/* Wikilink styling inside cells */
+.bt-table .bt-td .internal-link,
+.bt-table .bt-th .internal-link {
+	color: var(--link-color);
+	text-decoration: var(--link-decoration);
+}
+
+.bt-table .bt-td .internal-link:hover,
+.bt-table .bt-th .internal-link:hover {
+	color: var(--link-color-hover);
+}
+
+/* Cell handle (⋮) — right edge of hovered cell, row + column operations */
+.bt-table .bt-td,
+.bt-table .bt-th {
+	position: relative;
+}
+
+/* Editable data cells. Hover tint is JS-driven (renderer.ts, see above), not
+ * a rule here — this used to set its own background-color on :hover
+ * independently of every other cell kind; consolidated so all cell kinds
+ * hover the same way. */
+.bt-table .bt-td-editable {
+	cursor: text;
+}
+
+/* Editable (untyped) header cells — same consolidation as bt-td-editable above. */
+.bt-table .bt-th-editable {
+	cursor: text;
+}
+
+/* Active edit state. The editor box brings the padding, so the cell gives up its own; it has to
+ * outrank the doubled cell rule above, or the two would stack and the row would jump. A cell that has
+ * stopped being edited keeps the editor until the saved note is drawn again, and gives up its padding
+ * for as long as the editor is there, or the two would stack for that moment and the columns would move. */
+.bt-table.bt-table .bt-editing,
+.bt-table.bt-table :is(.bt-td, .bt-th):has(> .bt-cell-editor) {
+	padding: 0;
+}
+
+.bt-cell-editor {
+	display: block;
+	width: 100%;
+	min-height: 24px;
+	padding: var(--bt-cell-pad-y, 4px) var(--size-4-3);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-family: var(--font-text);
+	box-sizing: border-box;
+	text-align: inherit;
+	white-space: pre-wrap;
+	word-break: break-word;
+	cursor: text;
+}
+
+/* Prototype: Obsidian's own editor inside a cell */
+.bt-cell-editor.bt-native-editor {
+	padding: 0;
+	white-space: normal;
+}
+.bt-native-editor .cm-editor {
+	background: transparent;
+}
+.bt-native-editor .cm-scroller {
+	padding: var(--bt-cell-pad-y, 4px) var(--size-4-3);
+	line-height: inherit;
+}
+.bt-native-editor .cm-content {
+	padding: 0;
+	min-height: 0;
+	white-space: pre-wrap;
+}
+.bt-native-editor .cm-line {
+	white-space: pre-wrap;
+}
+.bt-col-nowrap .bt-native-editor .cm-content {
+	white-space: pre;
+	width: max-content;
+	min-width: 100%;
+}
+.bt-col-nowrap .bt-native-editor .cm-line {
+	white-space: pre;
+}
+
+/* Date cell */
+.bt-date-empty {
+	color: var(--text-faint);
+}
+
+.bt-date-input {
+	width: 100%;
+	height: 100%;
+	padding: var(--bt-cell-pad-y, 4px) var(--size-4-3);
+	border: none;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	box-sizing: border-box;
+}
+
+/* Hidden column indicator — narrow ~2-char cell. Doubled class: the cell rule's min-width:40px would win otherwise. */
+.bt-table.bt-table .bt-col-indicator {
+	text-align: center;
+	cursor: pointer;
+	background: var(--background-secondary);
+	border: 1px dashed var(--background-modifier-border);
+	color: var(--text-faint);
+	user-select: none;
+	padding-left: 2px;
+	padding-right: 2px;
+	white-space: nowrap;
+	overflow: hidden;
+	width: 28px;
+	min-width: 28px;
+	max-width: 28px;
+}
+
+.bt-table .bt-col-indicator:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+/* Hidden row indicator — thin tr spanning all columns */
+.bt-row-indicator-cell {
+	padding: 2px var(--size-4-3);
+	background: var(--background-secondary);
+	border: 1px dashed var(--background-modifier-border);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+	user-select: none;
+	text-align: left;
+}
+
+.bt-row-indicator-cell:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.bt-indicator-arrow {
+	font-size: 9px;
+	margin-right: 2px;
+}
+
+.bt-indicator-count {
+	font-size: 10px;
+	font-weight: var(--font-semibold);
+}
+
+.bt-indicator-label {
+	font-size: var(--font-ui-smaller);
+}
+
+/* Cell selection highlight — the keyboard-selected cell, a drag-selected range,
+ * and a whole row/column picked from the selector strips all share this class.
+ *
+ * Two deliberate choices, both matching how a spreadsheet behaves:
+ *
+ * 1. The outline is the primary cue, not the fill. `outline` is the one paint
+ *    channel on a cell that nothing else in this plugin writes — borders are
+ *    taken (the base rule owns all four edges with !important, and changing a
+ *    border width would shift the grid), and box-shadow already has two
+ *    writers composing into it (frozen-region seams in renderFreezePlan.ts and
+ *    the hover tint in renderer.ts). Outline also doesn't participate in
+ *    layout, so selecting a cell can never nudge the table.
+ *
+ * 2. `background-color` is set WITHOUT !important on purpose, so a cell the
+ *    user has coloured keeps its own colour: applyResolvedStyle
+ *    (renderCellStyle.ts) writes user styles inline with !important, which
+ *    outranks any stylesheet rule. Cells with no colour of their own fall back
+ *    to this neutral grey rather than an accent tint, which keeps text legible
+ *    and stops a large selection from washing the table in colour.
+ *
+ * `.bt-editing` shares this exact outline (not a separate one on the editor
+ * element itself, which is what this plugin drew before) to match Excel: one
+ * border around the whole cell being edited, not a smaller one nested inside
+ * it. A cell entered via a plain click carries `.bt-editing` without
+ * `.bt-selected` (Selected is reached only via Escape/Enter — see cellNav.ts's
+ * doc comment), so both classes need to be listed for the outline to show in
+ * every case editing can start from. */
+.bt-table .bt-td.bt-selected,
+.bt-table .bt-th.bt-selected,
+.bt-table .bt-td.bt-editing,
+.bt-table .bt-th.bt-editing {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: -3px;
+}
+
+/* The grey fill marks cells that are *picked*, so it stops at the one being
+ * typed into — a tint there only competes with the text. A cell mid-edit carries
+ * BOTH classes (confirmed in the DOM: `bt-td bt-td-editable bt-selected
+ * bt-editing`), which is why this is stated as an exclusion rather than relying
+ * on a later rule to undo it.
+ *
+ * `!important` is required and does NOT cost the user their own cell colour.
+ * It's required because the base cell rule above sets background-color with
+ * !important of its own, which a plain declaration here loses to no matter how
+ * specific it is. And it's safe because applyResolvedStyle
+ * (renderCellStyle.ts) writes a user's colour INLINE with !important, and an
+ * inline !important outranks a stylesheet !important — so a coloured cell keeps
+ * its colour while selected, which is the behaviour we want. */
+.bt-table .bt-td.bt-selected:not(.bt-editing),
+.bt-table .bt-th.bt-selected:not(.bt-editing) {
+	background-color: var(--background-modifier-hover) !important;
+}
+
+/* Add-row button */
+.bt-add-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-1) var(--size-4-3);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+	border-top: 1px dashed var(--background-modifier-border);
+	user-select: none;
+}
+
+.bt-add-row:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+/* ── Filter button in column header ──────────────────────────────────────── */
+.bt-table .bt-th .bt-filter-btn {
+	position: absolute;
+	bottom: 3px;
+	right: 3px;
+	width: 16px;
+	height: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	cursor: pointer;
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	transition: opacity 80ms;
+}
+.bt-table .bt-th .bt-filter-btn svg { width: var(--font-ui-smaller); height: var(--font-ui-smaller); }
+.bt-table .bt-th:hover .bt-filter-btn { opacity: 1; }
+.bt-table .bt-th .bt-filter-btn.bt-filter-active {
+	opacity: 1;
+	color: var(--interactive-accent);
+}
+.bt-table .bt-th .bt-filter-btn:hover {
+	background: var(--background-modifier-hover);
+}
+
+/* Live-sort indicator — top-right corner, diagonally opposite the filter
+ * button (bottom-right). A top:3px and a bottom:3px 16px icon need 38px of
+ * combined vertical room (3+16+3+16), which a normal single-line header
+ * (~32px) doesn't have on its own — see the bt-th-tall-icons rule right
+ * below, which grows exactly this header to fit both rather than relocating
+ * either icon (an earlier version stacked sort directly above filter in one
+ * corner, or moved it beside filter in a row, or diagonally to bottom-left —
+ * all sidestepped the height problem instead of solving it, at the cost of a
+ * spot other than the intended top-right corner). Always opaque (unlike the
+ * filter button) since it's only ever in the DOM at all while a live sort is
+ * actually active on this column. */
+.bt-table .bt-th .bt-sort-active-btn {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 16px;
+	height: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	border-radius: var(--radius-s);
+	color: var(--interactive-accent);
+}
+.bt-table .bt-th .bt-sort-active-btn svg { width: var(--font-ui-smaller); height: var(--font-ui-smaller); }
+.bt-table .bt-th .bt-sort-active-btn:hover {
+	background: var(--background-modifier-hover);
+}
+/* Added to a header cell only while it's driving a live sort (renderCell.ts)
+ * — grows it enough to give the top-right sort icon and the bottom-right
+ * filter icon their own 3px-from-the-edge room without overlapping in the
+ * middle. `height`, not `min-height`: measured directly, min-height on a
+ * table cell does NOT grow the row in this layout engine (same limitation
+ * already documented for the base cell's own min-height above, which is why
+ * empty-cell height is actually fixed by inserting real content, not by that
+ * rule) — but plain `height` on a table cell IS already relied on elsewhere
+ * in this file as a row-height minimum (see "Row height" above), so this
+ * uses the same mechanism. `max(...)` keeps a taller manually-set row height
+ * (`--bt-row-height`) from being shrunk back down to this floor.
+ *
+ * This file never sets box-sizing on `.bt-th`/`.bt-td`, so `height` here
+ * could legally end up meaning either a CONTENT height (padding added on
+ * top for the rendered box) or a padding-INCLUSIVE total, depending on
+ * whatever box-sizing default is in effect for this element by the time the
+ * cascade resolves — and that default genuinely differs between this test
+ * harness (content-box, nothing here overrides the browser default) and the
+ * real Obsidian app (border-box, confirmed by reproducing the report with a
+ * simulated global `*, *::before, *::after { box-sizing: border-box }`
+ * reset). An EARLIER version of this rule picked a value sized for the
+ * content-box case (44px content + 16px padding = 60px total) and shipped
+ * passing its own test — then still overlapped in the real vault, where
+ * border-box makes that same "44px" the full 44px total instead, 6px under
+ * this comment's own 38px+buffer target the first time around (28px then,
+ * an even tighter miss). The explicit `box-sizing: border-box` below pins
+ * down which one 44px means; the value itself was raised so the rule stays
+ * correct (44px total under border-box, 60px total under content-box —
+ * either is ≥ the 38px actually needed) even for an ambient default this
+ * rule doesn't fully control. 44px = the 38px combined icon zone
+ * (3+16+3+16) plus a few px of breathing room. */
+.bt-table .bt-th.bt-th-tall-icons {
+	box-sizing: border-box;
+	height: max(44px, var(--bt-row-height, 0px));
+}
+
+
+/* ── Filter status bar ────────────────────────────────────────────────────── */
+.bt-filter-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 3px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+.bt-filter-bar-clear {
+	padding: 0 6px;
+	border: none;
+	background: transparent;
+	color: var(--interactive-accent);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+	opacity: 0.7;
+}
+.bt-filter-bar-clear:hover { opacity: 1; }
+
+/* ── Filter panel (column value checkboxes) ──────────────────────────────── */
+.bt-filter-panel {
+	position: fixed;
+	top:  var(--fp-top,  0px);
+	left: var(--fp-left, 0px);
+	z-index: var(--layer-popover);
+	width: 220px;
+	max-height: var(--fp-maxh, 320px);
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-m);
+	overflow: hidden;
+}
+.bt-fp-list {
+	overflow-y: auto;
+	flex: 1;
+}
+.bt-fp-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 12px;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	cursor: pointer;
+}
+.bt-fp-row:hover { background: var(--background-modifier-hover); }
+.bt-fp-all-row   { font-weight: var(--font-semibold); }
+.bt-fp-divider   { height: 1px; background: var(--background-modifier-border); }
+.bt-fp-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 6px 12px;
+}
+
+/* Wikilink suggest popup — position:fixed so it escapes the table's overflow */
+.suggestion-container.mod-search-suggestion {
+	position: fixed;
+	top: var(--bt-suggest-top, 0px);
+	left: var(--bt-suggest-left, 0px);
+	width: var(--bt-suggest-width, 260px);
+}
+
+/* The name is rendered like a cell's text; its paragraph is only as wide as the text, so the column's alignment places it. */
+.bt-table .bt-th .bt-th-name > p { display: inline; }
+
+/* Column-type indicator — an inline icon inside .bt-th-text, right before the
+ * header's own name (renderCell.ts), not a corner overlay like filter/sort.
+ * A corner-pinned badge was tried first and tracked the CELL's corner rather
+ * than the TEXT — with the default centered alignment, or really any column
+ * wider than the icon itself, that put visible daylight between the badge
+ * and the name it was meant to label. Living inside .bt-th-text instead means
+ * it always sits flush against the name, whatever the column's alignment or
+ * width, and — since it's placed first — auto-fit's own .bt-th-text.
+ * offsetWidth measurement (renderAutofit.ts) naturally includes it.
+ *
+ * .bt-th-text itself becomes the flex container (not just the icon): the icon
+ * and the text both become flex items, vertically centered against each
+ * OTHER by the flex algorithm's own cross-axis alignment — reported as not
+ * quite centered under `vertical-align: middle` on the icon alone, which
+ * aligns to a fixed point half an ex above the text's baseline rather than
+ * the text's actual visual center, measurably off by a couple px for this
+ * icon/font combination. Still an inline-level box (`inline-flex`, not
+ * `flex`), so .bt-th's own text-align continues to position the whole
+ * icon+name unit exactly as before.
+ *
+ * Scoped to `.bt-th-typed` (only a header that actually has the icon), not
+ * every `.bt-th-text` — applying `display: inline-flex` to EVERY header's
+ * text span, typed or not, was tried first and broke auto-layout tables
+ * (no explicit column widths): a flex container's children don't wrap by
+ * Chrome's default flex sizing the way plain inline text does, so an
+ * untyped header's name stopped wrapping/shrinking, silently widening every
+ * auto-layout table — caught by the existing locked-wide-table-ctrl-col
+ * suite, which measures the ctrl column's position relative to the table's
+ * actual rendered width. */
+.bt-table .bt-th .bt-th-text.bt-th-typed {
+	display: inline-flex;
+	align-items: center;
+}
+.bt-table .bt-th .bt-th-type-icon {
+	display: inline-flex;
+	align-items: center;
+	margin-right: 3px;
+	opacity: 0.45;
+	color: var(--text-muted);
+}
+.bt-table .bt-th .bt-th-type-icon svg { width: var(--font-ui-smaller); height: var(--font-ui-smaller); }
+
+/* Choice pill badges */
+.bt-choice {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px var(--size-4-2);
+	border-radius: var(--radius-s);
+	font-size: var(--bt-cell-font-size, var(--font-ui-smaller));
+	font-weight: var(--font-medium);
+	background-color: var(--bt-choice-bg, var(--tag-background));
+	color: var(--tag-color);
+	white-space: nowrap;
+}
+
+/* task-status pills read as state labels rather than plain tags — bolder
+ * weight sets them apart from the medium-weight default every other choice
+ * type still uses. Text color is fixed dark, not --tag-color: that variable
+ * assumes the low-opacity pastel backgrounds every OTHER choice type still
+ * uses, and reads as low-contrast gray against task-status's own solid,
+ * saturated backgrounds (reported: "字体颜色好像都是浅灰色，对比度很差"). */
+.bt-choice[data-choice-type="task-status"] {
+	font-weight: var(--font-bold);
+	color: #1a1a1a;
+}
+
+.bt-choice-unknown {
+	background-color: var(--background-modifier-error);
+	color: var(--text-normal);
+	outline: 1px solid var(--text-error);
+	outline-offset: -1px;
+}
+
+.bt-choice-warn-icon {
+	margin-inline-end: 4px;
+	color: var(--text-error);
+	font-style: normal;
+}
+
+/* Formula error pill — visually identical to .bt-choice-unknown (both are
+ * "this cell's content isn't valid" states), kept as a separate class so a
+ * future visual tweak to one doesn't silently affect the other. */
+.bt-formula-error {}
+
+/* ── Unified cell panel (double-click on any cell) ──────────────────────── */
+.bt-cell-panel {
+	position: fixed;
+	top: var(--bt-cp-top, 0px);
+	left: var(--bt-cp-left, 0px);
+	z-index: var(--layer-popover);
+	width: 230px;
+	max-height: var(--bt-cp-maxh, none);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-m);
+	overflow-y: auto;
+}
+
+.bt-cp-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 12px;
+	cursor: pointer;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	user-select: none;
+}
+
+.bt-cp-item:hover {
+	background: var(--background-modifier-hover);
+}
+
+.bt-cp-danger {
+	color: var(--text-error);
+}
+
+.bt-cp-danger:hover {
+	background: var(--background-modifier-error);
+}
+
+.bt-cp-item-icon {
+	width: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	color: var(--text-muted);
+}
+
+.bt-cp-danger .bt-cp-item-icon {
+	color: var(--text-error);
+}
+
+.bt-cp-divider {
+	height: 1px;
+	background: var(--background-modifier-border);
+	margin: 2px 0;
+}
+
+.bt-cp-style {
+	padding: 7px 12px 5px;
+}
+
+.bt-cp-style-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 0;
+}
+
+.bt-cp-style-label {
+	flex: 1;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.bt-cp-style-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 6px;
+}
+
+.bt-cp-type-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 5px 12px;
+	cursor: pointer;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	user-select: none;
+}
+
+.bt-cp-type-row:hover {
+	background: var(--background-modifier-hover);
+}
+
+.bt-cp-type-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.bt-cp-chevron {
+	color: var(--text-muted);
+	font-size: 14px;
+}
+
+/* ── Cell style panel (double-click on any data cell) ────────────────────── */
+
+.bt-style-panel {
+	position: fixed;
+	top: var(--bt-sp-top, 0px);
+	left: var(--bt-sp-left, 0px);
+	z-index: var(--layer-popover);
+	width: 240px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-m);
+	font-size: var(--font-ui-small);
+}
+
+/* Header: title + close (used in single-cell style panel) */
+.bt-sp-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-weight: var(--font-semibold);
+}
+
+.bt-sp-body {
+	padding: var(--size-4-2) var(--size-4-3);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.bt-sp-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.bt-sp-row label {
+	flex: 1;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.bt-sp-color-wrap {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.bt-sp-color {
+	width: 28px;
+	height: 24px;
+	padding: 1px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	cursor: pointer;
+	background: transparent;
+}
+
+.bt-sp-color:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.bt-sp-size-wrap {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.bt-sp-size {
+	width: 60px;
+	height: 26px;
+	padding: 0 var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.bt-cp-item .bt-cp-count {
+	width: 44px;
+	height: 22px;
+	padding: 0 var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.bt-sp-footer {
+	padding: var(--size-4-2) var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+/* Clear format — subtle pill button */
+.bt-cell-panel .bt-sp-clear-btn,
+.bt-style-panel .bt-sp-clear-btn {
+	padding: 4px 12px;
+	border-radius: 100px;
+	background: var(--background-modifier-hover);
+	border: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.bt-cell-panel .bt-sp-clear-btn:hover,
+.bt-style-panel .bt-sp-clear-btn:hover {
+	color: var(--text-error);
+	background: color-mix(in srgb, var(--text-error) 12%, transparent);
+}
+
+/* Apply — rounded pill, accent color */
+.bt-cell-panel .bt-sp-apply,
+.bt-style-panel .bt-sp-apply {
+	padding: 4px 14px;
+	border-radius: 100px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	cursor: pointer;
+	border: none;
+	letter-spacing: 0.01em;
+}
+
+.bt-cell-panel .bt-sp-apply:hover,
+.bt-style-panel .bt-sp-apply:hover {
+	background: var(--interactive-accent-hover);
+}
+
+/* Lines under a table that say something was left out, e.g. a query line that was not read */
+.bt-table-notes {
+	margin-top: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-warning);
+	line-height: 1.4;
+}
+.bt-table-note { overflow-wrap: anywhere; }
+
+/* Upgrade-available notice — positive/blue tone, not a warning */
+/* A block this build does not read (too new, or not a table): a notice, then the source as written */
+.bt-version-banner {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3) var(--size-4-4);
+	background: color-mix(in srgb, var(--color-yellow) 10%, transparent);
+	border: 1px solid color-mix(in srgb, var(--color-yellow) 40%, transparent);
+	border-radius: var(--radius-m);
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	line-height: 1.5;
+}
+.bt-version-banner-icon {
+	flex-shrink: 0;
+	color: var(--color-yellow);
+	margin-top: 1px;
+}
+.bt-version-banner-icon svg { width: 16px; height: 16px; }
+.bt-version-banner-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+.bt-version-banner-detail {
+	font-family: var(--font-monospace);
+	color: var(--text-muted);
+}
+.bt-version-banner-btn {
+	align-self: flex-start;
+	padding: 3px var(--size-4-3);
+	border-radius: var(--radius-s);
+	border: 1px solid color-mix(in srgb, var(--color-yellow) 50%, transparent);
+	background: color-mix(in srgb, var(--color-yellow) 15%, transparent);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+.bt-version-banner-btn:hover {
+	background: color-mix(in srgb, var(--color-yellow) 25%, transparent);
+}
+.bt-unread-source {
+	margin: var(--size-4-2) 0 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	white-space: pre-wrap;
+	overflow-x: auto;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+}
+
+/* Error display */
+.bt-error {
+	padding: var(--size-4-2) var(--size-4-3);
+	background-color: var(--background-modifier-error);
+	color: var(--text-error);
+	border-radius: var(--radius-s);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+}
+
+/* Settings — built-in type chips */
+.bt-builtin-info {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-4);
+}
+
+.bt-builtin-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	flex-wrap: wrap;
+}
+
+.bt-builtin-id {
+	min-width: 100px;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	font-family: var(--font-monospace);
+}
+
+.bt-builtin-pills {
+	display: flex;
+	gap: var(--size-4-1);
+	flex-wrap: wrap;
+}
+
+.bt-builtin-pill {
+	pointer-events: none;
+}
+
+/* Settings — ctrlCol button visibility chips */
+.bt-ctrlcol-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-4);
+}
+
+.bt-ctrlcol-chip {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	cursor: pointer;
+	/* Roughly a quarter-width column on a typical settings-pane width, so four
+	 * chips share a row instead of one giant Setting per button — the whole
+	 * point of this layout over the previous one-row-per-button list. */
+	flex: 1 1 160px;
+}
+
+.bt-ctrlcol-chip-icon {
+	display: flex;
+	color: var(--text-muted);
+}
+
+.bt-ctrlcol-chip-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.bt-ctrlcol-chip-label {
+	flex: 1 1 auto;
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.bt-ctrlcol-chip-toggle {
+	margin: 0;
+}
+
+/* Settings — custom types */
+.bt-custom-types-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.bt-type-block {
+	padding: var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+}
+
+.bt-type-divider {
+	border: none;
+	border-top: 1px solid var(--background-modifier-border);
+	margin: var(--size-4-2) 0;
+}
+
+.bt-options-header {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	margin: var(--size-4-2) 0 var(--size-4-1);
+}
+
+.bt-options-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	margin-bottom: var(--size-4-2);
+}
+
+.bt-option-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.bt-opt-text {
+	flex: 1;
+	min-width: 80px;
+	max-width: 160px;
+	height: 28px;
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+.bt-opt-color-wrap {
+	display: flex;
+	align-items: center;
+}
+
+.bt-opt-color {
+	width: 28px;
+	height: 28px;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	cursor: pointer;
+	background: transparent;
+}
+
+.bt-opt-delete {
+	width: 24px;
+	height: 24px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	background: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	border-radius: var(--radius-s);
+	font-size: 16px;
+	line-height: 1;
+	padding: 0;
+}
+
+.bt-opt-delete:hover {
+	color: var(--text-error);
+	background: var(--background-modifier-error);
+}
+
+/* ── Views shared layout (Kanban/Calendar) ─────────────────────────────── */
+/* Icon column (lock/back/views) on the left, title+board region on the
+ * right — same left-column placement as the table's own .bt-ctrl-col, but
+ * always-visible/in-flow rather than hover-reveal-and-absolutely-positioned:
+ * that column's math is anchored to the <table> element's own rect (see
+ * positionCtrlCol, renderer.ts), which doesn't exist outside table mode. */
+.bt-view-layout {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.bt-view-toolbar-icons {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex-shrink: 0;
+	padding-top: 2px; /* nudge to align with the title's own line-height */
+}
+
+.bt-view-main {
+	flex: 1;
+	min-width: 0; /* let the board's own overflow-x:auto do the clipping, not flex shrink-to-fit */
+}
+
+/* Same visual role as .bt-table-title (a heading for what's being shown) —
+ * centered over .bt-view-main's width, which is exactly the board's own
+ * width below it (the icon column is a sibling, not a width-eating ancestor). */
+.bt-view-toolbar-title {
+	text-align: center;
+	font-size: var(--h4-size, 1.1em);
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	line-height: 1.4;
+	margin-bottom: var(--size-4-2);
+}
+
+.bt-view-empty {
+	padding: var(--size-4-6) var(--size-4-3);
+	text-align: center;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-s);
+}
+
+.bt-kanban-board {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-3);
+	overflow-x: auto;
+	padding-bottom: var(--size-4-2); /* room for the horizontal scrollbar */
+}
+
+.bt-kanban-lane {
+	flex: 0 0 240px;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-secondary);
+	border-radius: var(--radius-m);
+	max-height: 70vh;
+}
+
+.bt-kanban-lane-header {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-2) var(--size-4-3);
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-small);
+	flex-shrink: 0;
+}
+
+.bt-kanban-lane-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--bt-lane-dot, var(--text-faint));
+	flex-shrink: 0;
+}
+
+.bt-kanban-lane-title {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bt-kanban-lane-count {
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
+}
+
+.bt-kanban-lane-body {
+	flex: 1;
+	overflow-y: auto;
+	padding: 0 var(--size-4-2) var(--size-4-2);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	min-height: 40px; /* stay a droppable target even with zero cards */
+}
+
+.bt-kanban-lane-dragover {
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.bt-kanban-card {
+	/* --bt-kanban-card-bg (JS) mirrors --bt-choice-bg (renderCell.ts) — the same
+	 * color the choice pill uses for this card's lane value in table mode. */
+	background: var(--bt-kanban-card-bg, var(--background-primary));
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	padding: var(--size-4-2);
+	cursor: grab;
+	box-shadow: var(--shadow-s);
+}
+
+.bt-kanban-card.bt-dragging {
+	opacity: 0.4;
+}
+
+.bt-kanban-card-empty {
+	color: var(--text-faint);
+}
+
+.bt-kanban-card-field {
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+}
+
+.bt-kanban-card-field + .bt-kanban-card-field {
+	margin-top: var(--size-4-1);
+}
+
+.bt-kanban-card-field-label {
+	color: var(--text-faint);
+	margin-right: 4px;
+}
+
+.bt-kanban-card-field-value {
+	color: var(--text-normal);
+}
+
+/* ── Calendar view ──────────────────────────────────────────────────────── */
+.bt-cal-nav {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	margin-bottom: var(--size-4-2);
+}
+
+.bt-cal-nav-label {
+	flex: 1;
+	text-align: center;
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-small);
+}
+
+.bt-cal-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 1px;
+	background: var(--background-modifier-border);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	overflow: hidden;
+}
+
+.bt-cal-weekday {
+	background: var(--background-secondary);
+	text-align: center;
+	padding: var(--size-4-1) 0;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	font-weight: var(--font-semibold);
+}
+
+.bt-cal-day {
+	background: var(--background-primary);
+	min-height: 88px;
+	padding: var(--size-4-1);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+}
+
+.bt-cal-day-outside {
+	background: var(--background-secondary);
+}
+.bt-cal-day-outside .bt-cal-day-num {
+	color: var(--text-faint);
+}
+
+.bt-cal-day-today .bt-cal-day-num {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+	border-radius: 50%;
+}
+
+.bt-cal-day-num {
+	width: 20px;
+	height: 20px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: var(--font-ui-smaller);
+	flex-shrink: 0;
+}
+
+.bt-cal-day-events {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1;
+	min-height: 20px; /* stay a droppable target even with zero events */
+}
+
+.bt-cal-event {
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+	padding: 2px var(--size-4-1);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+	cursor: grab;
+}
+
+.bt-cal-event.bt-dragging {
+	opacity: 0.4;
+}
+
+.bt-cal-event-empty {
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Each event field is its own line — same "label: value" shape as a Kanban
+ * card's fields (.bt-kanban-card-field), so a calendar event shows the same
+ * amount of information a kanban card would for the same row. */
+.bt-cal-event-field {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bt-cal-event-field-label {
+	color: var(--text-faint);
+	margin-right: 4px;
+}
+
+.bt-cal-event-field-value {
+	color: var(--text-normal);
+}
+
+.bt-cal-more {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	cursor: pointer;
+	padding: 0 var(--size-4-1);
+}
+.bt-cal-more:hover {
+	color: var(--text-normal);
+}
+
+.bt-cal-dragover {
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.bt-cal-unscheduled {
+	margin-top: var(--size-4-3);
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	padding: var(--size-4-2) var(--size-4-3);
+}
+
+.bt-cal-unscheduled-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	margin-bottom: var(--size-4-1);
+}
+
+.bt-cal-unscheduled-body {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	min-height: 24px; /* stay a droppable target even with zero unscheduled rows */
+}
+.bt-cal-unscheduled-body .bt-cal-event {
+	flex: 0 0 auto;
+	max-width: 200px;
+}
+
+/* ── Status bar ──────────────────────────────────────────────────── */
+/* Only rendered for a 2+-sheet workbook, where it hosts the sheet tabs.
+ * Sits in normal flow below the scrollable region. */
+.bt-status-bar {
+	display: flex;
+	align-items: stretch;
+	height: 28px;
+	/* PINNED mode only: matches the outer frame's own (possibly manually-
+	 * narrowed) left/width exactly, so a narrow view reads as one consistent
+	 * box rather than a full-width bar under a narrower table — see
+	 * updateOuterFrame's own comment (renderer.ts) for why these reuse
+	 * --of-l/-w's values directly. Falls back to a flush, full-width bar
+	 * (0/auto) before the first JS pass sets them, and permanently for a
+	 * table with no manual viewWidth at all — box-sizing: border-box so this
+	 * margin/width pair doesn't add on top of shell's own box. */
+	margin-left: var(--sb-pinned-l, 0px);
+	width: var(--sb-pinned-w, auto);
+	box-sizing: border-box;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	user-select: none;
+}
+.bt-status-tabs {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	overflow: hidden;
+}
+/* Momentary probe classes (updateOuterFrame, renderer.ts) — always applied
+ * together, one synchronous read: .bt-status-bar's own switches to
+ * max-content so it stops constraining ANY child (not just the flex-grow
+ * one) to less than its natural size, and .bt-status-tabs opts out of
+ * "fill whatever space isn't otherwise claimed" so its own min-content
+ * width is what gets measured, not an expand-to-fill one. Without the BAR's
+ * own override, its fixed-size siblings (stats/zoom/scroll) stayed clipped
+ * to the still-narrow bar and reported wrong "current" widths, which fed
+ * back into a wrong natural-width estimate (reported: sheet tabs and
+ * .bt-status-stats visibly overlapping — the bar had been narrowed to less
+ * than its fixed-size children's own combined width, not just the tabs'). */
+.bt-status-bar.bt-measure-natural {
+	width: max-content !important;
+}
+.bt-status-tabs.bt-measure-natural {
+	flex: 0 0 auto;
+	overflow: visible;
+}
+.bt-status-stats {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	padding: 0 var(--size-4-2);
+	white-space: nowrap;
+}
+/* Static separator right before the zoom widget — same vertical-line look as
+ * statusDivider's own ::after, but this one never drags (it's just visual
+ * grouping, not a resize handle). */
+.bt-status-sep {
+	flex: 0 0 1px;
+	align-self: stretch;
+	margin: 5px 0;
+	background: var(--background-modifier-border);
+}
+/* Zoom widget — between stats and the divider/scrollbar section, matching
+ * Excel's own status-bar zoom control layout (-, slider, +, percent). */
+.bt-status-zoom {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: 0 var(--size-4-2);
+	white-space: nowrap;
+}
+.bt-status-zoom-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+	user-select: none;
+	line-height: 1;
+}
+.bt-status-zoom-btn:hover {
+	background: var(--background-modifier-hover);
+}
+.bt-status-zoom-slider {
+	width: 80px;
+	margin: 0;
+}
+.bt-status-zoom-value {
+	/* Just enough for the widest value ("400%") — 3.5em left a wide blank
+	 * strip between the + button and the (right-aligned) text for every
+	 * narrower value, reported as "缩放按钮+和后面的百分比按钮中间有挺大一块空白". */
+	min-width: 2.6em;
+	text-align: right;
+	cursor: pointer;
+}
+.bt-status-zoom-value:hover {
+	color: var(--text-normal);
+}
+.bt-status-zoom-input {
+	width: 2.6em;
+	text-align: right;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	color: inherit;
+	font: inherit;
+}
+
+/* Drag target between the tabs/stats area and the scrollbar section — widens
+ * .bt-status-scroll's reserved width (--bt-status-scroll-w) at the expense
+ * of .bt-status-tabs' flexible space, or the reverse. The visible grip is a
+ * short vertical bar drawn via ::after so the hit target (this element) can
+ * stay wider than the line itself without looking oversized. */
+.bt-status-divider {
+	flex: 0 0 6px;
+	position: relative;
+	cursor: col-resize;
+}
+.bt-status-divider::after {
+	content: '';
+	position: absolute;
+	top: 5px;
+	bottom: 5px;
+	left: 2px;
+	width: 2px;
+	background: var(--background-modifier-border);
+	border-radius: 1px;
+}
+.bt-status-scroll {
+	flex: 0 0 var(--bt-status-scroll-w, 120px);
+	display: flex;
+	align-items: center;
+	/* Right padding clears the width/corner resize handles; the track stays vertically centered with the other status text. */
+	padding: 0 12px 0 var(--size-4-1);
+}
+/* No overflow to scroll — the thumb fills the whole track instead of
+ * disappearing (renderer.ts's syncScrollThumb sets --bt-status-thumb-w to the
+ * track's own width for this state): a hidden control here read as broken
+ * ("看起来像什么都没有") rather than "the whole table is already visible".
+ * Non-interactive since there's nothing to drag to. */
+.bt-status-scroll.bt-status-scroll-empty .bt-status-scroll-thumb {
+	cursor: default;
+	pointer-events: none;
+}
+.bt-status-scroll-track {
+	position: relative;
+	width: 100%;
+	height: 11px;
+	background: var(--background-modifier-border);
+	border-radius: 5.5px;
+	cursor: pointer;
+}
+/* Width/left are JS-set (renderer.ts's syncScrollThumb), mirroring the real
+ * wrapper's scrollLeft/scrollWidth/clientWidth — see the status-bar solution
+ * doc for the exact mapping. The width here is just the pre-sync fallback. */
+.bt-status-scroll-thumb {
+	position: absolute;
+	top: 0;
+	left: var(--bt-status-thumb-l, 0px);
+	height: 100%;
+	width: var(--bt-status-thumb-w, 30%);
+	background: var(--text-faint);
+	border-radius: 5.5px;
+	cursor: grab;
+}
+.bt-status-scroll-thumb:hover {
+	background: var(--text-muted);
+}
+
+/* ── Sheet tabs (multi-sheet workbooks) ─────────────────────────────────── */
+/* Trying to visually "connect" the tab strip to the table above it (matching
+ * borders, zero gap) was attempted and abandoned — the table's own wrapper is
+ * only as wide as its content and can sit anywhere horizontally (centered,
+ * or shifted by scroll), while the tab strip is a separate flex row with no
+ * positional relationship to it, so the two boxes never actually lined up
+ * (confirmed visually: the "connected" outline floated nowhere near the
+ * tabs for anything but a full-width table). Self-contained "recessed track"
+ * look instead — the same depth-via-shadow pattern browser tab strips and
+ * macOS segmented controls use: the whole bar is a visibly recessed groove,
+ * inactive tabs sit flat inside it, the active tab is raised OUT of the
+ * groove via its own shadow + a background matching the table's content
+ * area. Doesn't depend on the table's width/position at all. */
+.bt-sheet-tabbar {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-top: var(--size-4-2);
+	padding: 4px;
+	background: var(--background-secondary);
+	border-radius: var(--radius-m);
+	overflow-x: auto;
+}
+
+.bt-sheet-tab {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	padding: var(--size-4-1) var(--size-4-3);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+	color: var(--bt-sheet-tab-color, var(--text-muted));
+	background: transparent;
+	/* A real border on every tab, not just a background tint — a translucent
+	 * background tint alone (tried first) wasn't reliably visible across
+	 * themes (reported: "still looks like plain status-bar text"). This is
+	 * the same token every other bordered chip/button in Obsidian's own UI
+	 * uses, so it's guaranteed to have real contrast against the track. */
+	border: 1px solid var(--background-modifier-border);
+	cursor: pointer;
+	user-select: none;
+	transition: background 0.08s, box-shadow 0.08s;
+}
+.bt-sheet-tab:hover:not(.bt-sheet-tab-active) {
+	background: var(--background-modifier-hover);
+}
+
+/* Raised out of the track via a real drop shadow (the actual "in front of
+ * the others" depth cue) plus a background matching the table's own content
+ * area, so it reads as the tab that's currently "open" rather than just
+ * bolder text among otherwise-identical siblings. */
+.bt-sheet-tab-active,
+.bt-sheet-tab-active:hover {
+	color: var(--bt-sheet-tab-color, var(--text-normal));
+	background: var(--bt-sheet-tab-bg, var(--background-primary));
+	border-color: var(--bt-sheet-tab-bg, var(--interactive-accent));
+	box-shadow: var(--shadow-s);
+	font-weight: var(--font-semibold);
+}
+
+.bt-sheet-tab.bt-dragging {
+	opacity: 0.4;
+}
+
+.bt-sheet-tab-dragover {
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.bt-sheet-tab-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 160px;
+}
+
+.bt-sheet-tab-input {
+	background: var(--background-primary);
+	border: 1px solid var(--interactive-accent);
+	border-radius: var(--radius-s);
+	color: inherit;
+	font: inherit;
+	padding: 0 2px;
+	width: 120px;
+}
+
+.bt-sheet-tab-add {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	flex-shrink: 0;
+	border-radius: var(--radius-s);
+	color: var(--text-faint);
+	cursor: pointer;
+}
+.bt-sheet-tab-add:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.bt-sheet-tab-add svg { width: 13px; height: 13px; }
+
+/* Slim variant — sheet tabs mounted inside the status bar's own row (Task 9;
+ * see .bt-status-tabs in renderer.ts / tableBlock.ts). The
+ * standalone bottom bar's padded "recessed groove" look (margin/background/
+ * box-shadow above) doesn't fit that height without clipping, so this scopes
+ * a flatter look — an underline instead of a raised pill — to exactly that
+ * context, via ancestor selector rather than a second set of classes; every
+ * interaction (drag-reorder, rename, tab-color menu) is the same JS/DOM
+ * `renderSheetTabBar` already produces, only the paint changes here. */
+.bt-status-tabs .bt-sheet-tabbar {
+	margin-top: 0;
+	padding: 0;
+	background: none;
+	border-radius: 0;
+	height: 100%;
+	gap: 10px;
+	/* Without an explicit shrink target a flex item defaults to its content's
+	 * natural width and never engages its own overflow-x:auto — it would just
+	 * push past .bt-status-tabs' edge and get clipped by that ancestor's
+	 * overflow:hidden instead of scrolling. */
+	min-width: 0;
+	max-width: 100%;
+}
+.bt-status-tabs .bt-sheet-tab {
+	padding: 0 2px;
+	height: 100%;
+	border: none;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	background: none;
+}
+.bt-status-tabs .bt-sheet-tab:hover:not(.bt-sheet-tab-active) {
+	background: none;
+	color: var(--text-normal);
+}
+.bt-status-tabs .bt-sheet-tab-active,
+.bt-status-tabs .bt-sheet-tab-active:hover {
+	background: none;
+	box-shadow: none;
+	border-bottom-color: var(--bt-sheet-tab-bg, var(--interactive-accent));
+}
+.bt-status-tabs .bt-sheet-tab-label { max-width: 100px; }
+.bt-status-tabs .bt-sheet-tab-add { width: 18px; height: 18px; }
+.bt-status-tabs .bt-sheet-tab-add svg { width: 11px; height: 11px; }
+
+.bt-sheet-style-panel {
+	position: fixed;
+	top: var(--bt-tsp-top, 0px);
+	left: var(--bt-tsp-left, 0px);
+	z-index: var(--layer-popover);
+	padding: var(--size-4-3);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-m);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.bt-sheet-style-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+.bt-sheet-style-row span {
+	flex: 1;
+	font-size: var(--font-ui-small);
+}
+
+.bt-sheet-style-clear {
+	background: transparent;
+	border: none;
+	color: var(--text-faint);
+	cursor: pointer;
+	font-size: var(--font-ui-medium);
+	line-height: 1;
+	padding: 0 4px;
+}
+.bt-sheet-style-clear:hover {
+	color: var(--text-normal);
+}
+
+/* Changelog modal */
+.bt-changelog-modal .bt-changelog-entry {
+	margin-bottom: var(--size-4-4);
+}
+.bt-changelog-modal h3 {
+	margin-bottom: var(--size-4-1);
+}
+.bt-changelog-modal ul {
+	margin: 0;
+	padding-left: var(--size-4-5);
+}
+
+/* ── Block reorder (long-press a selected row/column strip, then drag) ─────── */
+.bt-table.bt-reordering { user-select: none; }
+.bt-table.bt-reordering-row .bt-reorder-item { transform: translateY(var(--bt-reorder-shift, 0px)); }
+.bt-table.bt-reordering-col .bt-reorder-item { transform: translateX(var(--bt-reorder-shift, 0px)); }
+.bt-table.bt-reordering .bt-reorder-item:not(.bt-reorder-lifted),
+.bt-table.bt-reorder-settling .bt-reorder-item { transition: transform 0.16s ease; }
+.bt-table.bt-reordering .bt-reorder-lifted { position: relative; z-index: 6; }
+.bt-table.bt-reordering .bt-reorder-lifted > td,
+.bt-table.bt-reordering .bt-reorder-lifted > th,
+.bt-table.bt-reordering td.bt-reorder-lifted,
+.bt-table.bt-reordering th.bt-reorder-lifted {
+	background-color: var(--background-primary);
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+.bt-col-selector.bt-reorder-armed, .bt-row-selector.bt-reorder-armed { cursor: grabbing; }
+
+
+/* A search match, in the .xlsx tab and in tables in notes. Every match is the user's colour at 45%; the one the user
+ * opened from the results is at full strength with a thin ring, as in VS Code (contract 5.9 and 5.10). The colour
+ * is set in Rich Search and published as two variables on the body; the fallbacks are the same colours, so nothing
+ * changes without Rich Search. Never the theme's accent, and never the reader's own `==highlight==`.
+ * Specificity (0,3,1), one class more for the opened one, beats host rules on a bare mark, down to
+ * `.markdown-preview-view.markdown-rendered mark` (0,2,1). */
+mark.bt-search-hit.bt-search-hit.bt-search-hit {
+	background-color: color-mix(in srgb, var(--rs-match-bg, #ccff00) 45%, transparent);
+	color: inherit;
+	border-radius: 2px;
+	box-shadow: none;
+	padding: 0;
+}
+mark.bt-search-hit.bt-search-hit.bt-search-hit.bt-search-hit-active {
+	background-color: var(--rs-match-bg, #ccff00);
+	color: var(--rs-match-fg, #000000);
+	box-shadow: 0 0 0 1px var(--rs-match-fg, #000000);
+}
+
+/* ── .xlsx file tab ───────────────────────────────────────────────────────── */
+/* Obsidian's interface is not selectable unless a view asks; this one shows
+ * content meant to be selected and copied. */
+.bt-xlsx-file-view,
+.bt-xlsx-file-view .bt-table {
+	user-select: text;
+}
+
+/* ── Tasks query dialog ───────────────────────────────────────────────────── */
+.bt-tasks-query-help {
+	margin-top: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.bt-tasks-query-input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 10em;
+	resize: vertical;
+	font-family: var(--font-monospace);
+}
+
+/* ── Column width and wrapping ──────────────────────────────────────────────
+ * The table is always laid out by the browser. A column with a width pins its cells to it (applyColStyle writes
+ * --bt-cell-w); max-width holds it against content that cannot wrap, which would otherwise widen the column. A column
+ * without one is sized by the browser: one that wraps shares out the room the view leaves, down to its longest word;
+ * one that does not is as wide as its longest line. Doubled class: Obsidian's table rules are more specific. */
+.bt-table.bt-table :is(.bt-td, .bt-th) {
+	white-space: normal;
+	overflow-wrap: break-word;
+	/* Obsidian resets every element to border-box; set here so min-width:40px is the cell's whole width with or
+	 * without that reset. */
+	box-sizing: border-box;
+}
+.bt-table.bt-table :is(.bt-td, .bt-th).bt-col-fixed {
+	width: var(--bt-cell-w);
+	min-width: var(--bt-cell-w);
+	max-width: var(--bt-cell-w);
+}
+.bt-table.bt-table :is(.bt-td, .bt-th).bt-col-nowrap {
+	white-space: nowrap;
+}
+/* While a column is dragged (freezeColWidths) the <col>s hold every width, so the cells give way to them. */
+.bt-table.bt-table.bt-cols-frozen {
+	table-layout: fixed;
+}
+.bt-table.bt-table.bt-cols-frozen :is(.bt-td, .bt-th).bt-col-fixed {
+	width: auto;
+	min-width: 0;
+	max-width: none;
+}
+.bt-table.bt-table :is(.bt-td, .bt-th).bt-col-fixed.bt-col-nowrap {
+	overflow: hidden;
+}
+.bt-table.bt-table :is(.bt-td, .bt-th).bt-col-fixed.bt-col-nowrap :is(p, .bt-th-text) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ── Built-in themes (auto-generated — do not edit below) ──── */
+/* @theme-label-en: Academic 📐 */
+/* @theme-label-zh: 学术 📐 */
+/*
+ * Academic (booktabs) theme — inspired by LaTeX's booktabs package.
+ * Three horizontal rules only: toprule / midrule / bottomrule.
+ * No vertical lines, no background colors.
+ * §15 compliant: only CSS variable assignments and non-layout visual properties.
+ */
+
+/* Suppress cell backgrounds via the shared variable surface (styles.css)
+ * rather than a competing .bt-td/.bt-th selector — a flat, uniform value
+ * like "no background" is exactly what --bt-cell-bg/--bt-header-bg exist
+ * for, so this never has to fight the base rule's own !important at all.
+ * --bt-cell-border defaults to none so no grid lines either. A user's own
+ * per-cell background still wins regardless, since applyResolvedStyle always
+ * applies that inline with 'important' priority (see "Theme system"). */
+.bt-render-root.bt-theme-academic {
+    --bt-cell-bg:   none;
+    --bt-header-bg: none;
+}
+
+/* Toprule + midrule: thick line above header, medium line below header.
+ * box-shadow used for per-row control (--bt-cell-border-* variables apply to all
+ * cells uniformly; row-specific rules still require box-shadow). */
+.bt-theme-academic .bt-table thead tr:first-child .bt-th {
+    box-shadow: inset 0 1.5px 0 var(--text-muted), inset 0 -0.8px 0 var(--text-muted);
+}
+
+/* Without a header the toprule goes on the first row of the body. */
+.bt-theme-academic.bt-headerless .bt-table tbody tr:first-child .bt-td {
+    box-shadow: inset 0 1.5px 0 var(--text-muted);
+}
+
+/* Midrule on continuation header rows. */
+.bt-theme-academic .bt-table thead tr:not(:first-child) .bt-th {
+    box-shadow: inset 0 -0.8px 0 var(--text-muted);
+}
+
+/* Bottomrule — thick line after the last data row. Drawn on tbody itself (not on
+ * tr:last-child .bt-td) because a rowspanned cell from a merge that reaches the last
+ * row lives in an earlier <tr> and would never receive a tr:last-child-scoped shadow,
+ * leaving a gap in the rule under that column. */
+.bt-theme-academic .bt-table tbody {
+    box-shadow: inset 0 -1.5px 0 var(--text-muted);
+}
+
+/* Also drawn directly on the last row's own cells: a per-cell background
+ * (applyResolvedStyle, inline !important) paints on top of tbody's own
+ * box-shadow — table cells paint after their row group under normal CSS
+ * table-painting order — hiding the rule wherever the last row has a
+ * background set (reported: github.com/SdKay/obsidian-rich-table/issues/8).
+ * Kept ALONGSIDE the tbody rule above, not instead of it: a rowspanned cell
+ * reaching the last row has no <td> of its own in that row's <tr> (its cell
+ * lives in the earlier row it started in), so this selector alone would
+ * leave that column with no rule under it — exactly the gap the tbody rule
+ * exists to cover. Two rules, two different failure modes; both are real. */
+.bt-theme-academic .bt-table tbody > tr:last-child > .bt-td,
+.bt-theme-academic .bt-table tbody > tr:last-child > .bt-th {
+    box-shadow: inset 0 -1.5px 0 var(--text-muted);
+}
+
+/* @theme-label-en: Grid 🔲 */
+/* @theme-label-zh: 网格 🔲 */
+/*
+ * Grid theme — every cell boundary visible (Excel "All Borders" style),
+ * with a bolder outer frame and a bolder rule separating the header from
+ * the first data row. Unlike academic (no vertical lines, no backgrounds),
+ * this keeps the default cell backgrounds and adds the full grid on top.
+ */
+
+.bt-render-root.bt-theme-grid {
+	--bt-cell-border:  1px solid var(--text-normal);
+	--bt-border-outer: 2px solid var(--text-normal);
+}
+
+/* Header/data separator — bolder than the regular grid, matching the outer
+ * frame's weight. Its own selector rather than --bt-cell-border-bottom,
+ * which the base rule (styles.css) applies to every cell's bottom edge
+ * uniformly — only this one row boundary should be thicker. */
+.bt-theme-grid .bt-table thead .bt-th {
+	border-bottom: 2px solid var(--text-normal) !important;
+}
