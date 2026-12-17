@@ -664,3 +664,31 @@ api/
 >   - `api/tests/bff/test_controller.py`: added parametrized `test_bff_proxy_blocks_path_traversal_leaving_v1` for `/v1/..%2Fapi%2Fme`, `/v1/%2E%2E/docs`, and `/v1/..%2Fdocs`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C3: Path Traversal` -> `{"/v1/%2E%2E/docs": 404, "/v1/..%2Fdocs": 404, "/v1/..%2Fapi%2Fme": 404}`, `"fixed": true`, `"verdict": "FIXED: all traversal probes blocked with 404 inside proxy_api"`.
 > - **Vault Records:** Checked off `C3` proxy checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C3` under `## Review` in `Stage 03`.
+
+### `C4` — Proxy Must Drop `Set-Cookie` from API Responses (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **C4** (`Proxy must drop Set-Cookie from API responses`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/bff/controller.py` (`line 45`): `_RESPONSE_DROPPED_HEADERS = frozenset({"transfer-encoding", "connection", "content-encoding"})` did not strip `set-cookie`, allowing upstream `Set-Cookie` headers from `:8000` to reach the browser.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `c4_drop_set_cookie` probe to `arad-live-monitor/server.py` and **`C4: Drop Set-Cookie`** button + **`0m. C4 Set-Cookie`** step in `index.html`.
+> - Live probe output before fix: `"response_dropped_headers": ["connection", "content-encoding", "transfer-encoding"]`, `"drops_set_cookie": false`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Add `"set-cookie"` to `_RESPONSE_DROPPED_HEADERS` in `api/bff/controller.py` and add a test verifying upstream `Set-Cookie` headers are stripped.
+
+#### Turn 2 · Approval, Implementation & Verification (`C4`)
+> [!quote] Prompt
+> Approve **C4** Turn 2: add `"set-cookie"` to `_RESPONSE_DROPPED_HEADERS`, add test, verify in `arad-live-monitor`, check off `C4` boxes in `B2 Review`, log in `Stage 03`, and commit **C4**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: _RESPONSE_DROPPED_HEADERS">&lt;/&gt;</span>: added `"set-cookie"` to `_RESPONSE_DROPPED_HEADERS`.
+>   - `api/tests/bff/test_controller.py`: added `test_bff_proxy_drops_upstream_set_cookie_header`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `C4: Drop Set-Cookie` -> `"response_dropped_headers": ["connection", "content-encoding", "set-cookie", "transfer-encoding"]`, `"drops_set_cookie": true`, `"fixed": true`, `"verdict": "FIXED: 'set-cookie' is stripped in _RESPONSE_DROPPED_HEADERS"`.
+> - **Vault Records:** Checked off `C4` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C4` under `## Review` in `Stage 03`.

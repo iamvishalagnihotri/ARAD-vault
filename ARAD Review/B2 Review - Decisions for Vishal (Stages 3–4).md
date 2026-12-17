@@ -353,10 +353,14 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 - `api/bff/controller.py`: `proxy_api()` now inspects `unquote(path)` + raw path segments and `posixpath.normpath(f"/v1/{decoded_path}")`, returning `404` if any segment is `"."` or `".."` or if the resolved path does not start with `"/v1/"`.
 - `api/tests/bff/test_controller.py`: added parametrized `test_bff_proxy_blocks_path_traversal_leaving_v1` for `/v1/..%2Fapi%2Fme`, `/v1/%2E%2E/docs`, and `/v1/..%2Fdocs`; verified `arad-live-monitor` `c3_proxy_traversal` (all `404`, `fixed: true`). *(Legacy `auth_compat.py` removal remains tracked for BFF cutover / A4.)*
 
-### C4. Proxy must drop `Set-Cookie` from API responses (accepted; Vishal to do)
+### C4. Proxy must drop `Set-Cookie` from API responses (done)
 - **Found:** a `Set-Cookie` header from the API pod is passed through to the browser. The API pod still runs the old cookie login (`arad_session`). The browser should only ever hold `bff.sid`. HOV also passes all headers through.
-- [ ] Add `set-cookie` to `_RESPONSE_DROPPED_HEADERS`.
-- [ ] Add a test.
+- [x] Add `set-cookie` to `_RESPONSE_DROPPED_HEADERS`.
+- [x] Add a test.
+
+**Completed (2026-12-17):**
+- `api/bff/controller.py`: added `"set-cookie"` to `_RESPONSE_DROPPED_HEADERS`.
+- `api/tests/bff/test_controller.py`: added `test_bff_proxy_drops_upstream_set_cookie_header`; verified `arad-live-monitor` `c4_drop_set_cookie` (`drops_set_cookie: true`, `fixed: true`).
 
 ### C5. Test fakes must look like real Okta tokens (accepted; do with R6)
 - **Found:** the fake access tokens in `tests/bff/test_controller.py` include `groups`, but real Okta puts groups only in the ID token. The proxy test logs in a user with **no groups**, who becomes `developer` with 15 scopes, and treats that as success. So the tests hide break 2.

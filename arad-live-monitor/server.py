@@ -829,6 +829,25 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "c4_drop_set_cookie":
+        from bff.controller import _RESPONSE_DROPPED_HEADERS
+
+        drops = "set-cookie" in _RESPONSE_DROPPED_HEADERS
+        return {
+            "status": 200,
+            "via": "live-c4-probe",
+            "data": {
+                "review_item": "C4 — Proxy must drop Set-Cookie from API responses",
+                "response_dropped_headers": sorted(_RESPONSE_DROPPED_HEADERS),
+                "drops_set_cookie": drops,
+                "fixed": drops,
+                "verdict": (
+                    "FIXED: 'set-cookie' is stripped in _RESPONSE_DROPPED_HEADERS"
+                    if drops
+                    else "GAP DETECTED: 'set-cookie' missing from _RESPONSE_DROPPED_HEADERS; upstream cookies leak to browser"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 
