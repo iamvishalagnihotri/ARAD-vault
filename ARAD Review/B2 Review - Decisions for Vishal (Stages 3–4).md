@@ -504,7 +504,11 @@ Tests: `tests/bff/test_csrf.py`, 8 passed.
 - This work is not in REWORK.md's F1–F6.
 - For Vishal: **no action**. Just keep the BFF contract (`/auth/login`, `/auth/me`, `/auth/logout` → `logout_url`, the CSRF header name) stable, or tell Nawaz if it changes.
 
-### X2. Trust `localhost` CORS origins only when `ENV=local` (accepted; Vishal to do)
+### X2. Trust `localhost` CORS origins only when `ENV=local` (done)
 - **Found (probe):** with `ENV=prod`, a preflight from `http://localhost:5173` is allowed. `_cors_origins` ([core/middleware.py:51-60](api/core/middleware.py#L51-L60)) always includes the localhost entries.
-- [ ] Add the localhost and 127.0.0.1 origins only when `ENV=local`. Other environments get `web_base_url` and `EXTRA_ALLOWED_ORIGINS` only.
-- [ ] Add a test.
+- [x] Add the localhost and 127.0.0.1 origins only when `ENV=local`. Other environments get `web_base_url` and `EXTRA_ALLOWED_ORIGINS` only.
+- [x] Add a test.
+
+**Completed (2026-12-17):**
+- `api/core/middleware.py`: updated `_cors_origins()` to add `localhost`/`127.0.0.1` entries only when `settings_obj.env == "local"`, and include `settings_obj.web_base_url` + `get_bff_settings().EXTRA_ALLOWED_ORIGINS` across all environments.
+- `api/tests/test_core.py`: added `test_cors_origins_trusts_localhost_only_in_local_env`; verified `arad-live-monitor` `x2_cors_origins` (`fixed: true`).

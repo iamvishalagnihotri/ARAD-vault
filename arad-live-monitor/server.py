@@ -1072,6 +1072,39 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "x2_cors_origins":
+        from core.middleware import _cors_origins
+        from core.settings import CommonSettings, Settings
+
+        prod_s = Settings(
+            _env_file=None,
+            env="prod",
+            auth_mode="oidc",
+            web_base_url="https://arad.verisk.com",
+            common=CommonSettings(
+                _env_file=None,
+                OKTA_ISSUER="https://okta.example/oauth2/default",
+                OKTA_JWKS_URI="https://okta.example/oauth2/default/v1/keys",
+            ),
+        )
+        prod_origins = _cors_origins(prod_s)
+        leaked = [o for o in prod_origins if "localhost" in o or "127.0.0.1" in o]
+        fixed = len(leaked) == 0 and "https://arad.verisk.com" in prod_origins
+        return {
+            "status": 200,
+            "via": "live-x2-probe",
+            "data": {
+                "review_item": "X2 — Trust localhost CORS origins only when ENV=local",
+                "prod_cors_origins": prod_origins,
+                "leaked_localhost_origins_in_prod": leaked,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: ENV=prod trusts web_base_url + EXTRA_ALLOWED_ORIGINS only (no localhost)"
+                    if fixed
+                    else f"GAP DETECTED: ENV=prod trusts localhost CORS origins {leaked}"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

@@ -363,3 +363,31 @@ api/
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/shared/ tests/test_contract.py -q` (**`46 passed, 6 skipped`**).
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000` & `:5175` and ran `G3: Gov Scopes` -> `"tier_x_required_scopes": ["arad.governance:read"]`, `"retier_x_required_scopes": ["arad.governance:admin"]`, `"ping_x_required_scopes": ["arad.inventory:admin"]`, `"fixed": true`.
 > - **Vault Records:** Checked off `G3` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G3` under `## Review` in `Stage 04`.
+
+### `X2` — Trust `localhost` CORS Origins Only When `ENV=local` (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **X2** (`Trust localhost CORS origins only when ENV=local`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/core/middleware.py :: _cors_origins()` (`lines 51–60`) unconditionally included all 4 `localhost`/`127.0.0.1` entries even when `ENV=prod` and omitted `EXTRA_ALLOWED_ORIGINS`.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `x2_cors_origins` probe to `arad-live-monitor/server.py` and **`X2: Prod CORS`** button + **`12. X2 Prod CORS`** step under Stage 4 in `index.html`.
+> - Live probe output before fix for `ENV=prod`: `"leaked_localhost_origins_in_prod": ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8000", "http://127.0.0.1:8000"]`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Restrict `localhost`/`127.0.0.1` entries in `_cors_origins()` to `settings_obj.env == "local"` and include `web_base_url` + `get_bff_settings().EXTRA_ALLOWED_ORIGINS`; add a preflight test in `tests/test_core.py`.
+
+#### Turn 2 · Approval, Implementation & Verification (`X2`)
+> [!quote] Prompt
+> Approve **X2** Turn 2: restrict `localhost` CORS origins to `ENV=local`, add preflight test, verify in `arad-live-monitor`, check off `X2` boxes in `B2 Review`, log in `Stage 04`, and commit **X2**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/core/middleware.py` <span class="src-ref" title="api/core/middleware.py :: _cors_origins()">&lt;/&gt;</span>: added `localhost`/`127.0.0.1` entries only when `settings_obj.env == "local"`, and included `web_base_url` + `get_bff_settings().EXTRA_ALLOWED_ORIGINS`.
+>   - `api/tests/test_core.py`: added `test_cors_origins_trusts_localhost_only_in_local_env`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `X2: Prod CORS` -> `"prod_cors_origins": ["https://arad.verisk.com"]`, `"leaked_localhost_origins_in_prod": []`, `"fixed": true`, `"verdict": "FIXED: ENV=prod trusts web_base_url + EXTRA_ALLOWED_ORIGINS only (no localhost)"`.
+> - **Vault Records:** Checked off `X2` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### X2` under `## Review` in `Stage 04`.
