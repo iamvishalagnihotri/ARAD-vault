@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -24,6 +25,25 @@ API_URL = "http://127.0.0.1:8000"
 REDIS_URL = "redis://127.0.0.1:6379/0"
 SESSION_SECRET = "local-dev-secret"
 HERE = Path(__file__).resolve().parent
+
+
+def _load_local_env() -> None:
+    """Load git-ignored monitor .env without overwriting explicit process env vars."""
+    env_file = HERE / ".env"
+    if not env_file.exists():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and val and key not in os.environ:
+            os.environ[key] = val
+
+
+_load_local_env()
 
 if str(ARAD_API_DIR) not in sys.path:
     sys.path.insert(0, str(ARAD_API_DIR))
