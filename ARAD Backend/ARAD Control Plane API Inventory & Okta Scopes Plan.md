@@ -79,11 +79,11 @@ Following the Nexus / HOV two-gate security architecture (`hov-apis/infra/terraf
 | 9 | `GET` | `/api/apps/unclaimed` | `routes.apps:list_unclaimed` | `current_user` | `GET /v1/inventory/apps/unclaimed` | `arad.inventory:read` | Authenticated user (read unclaimed catalog) |
 | 10 | `GET` | `/api/apps/{app_id}` | `routes.apps:get_app` | `current_user` + `can_view` | `GET /v1/inventory/apps/{app_id}` | `arad.inventory:read` | OpenFGA `viewer` on `arad_app:{app_id}` |
 | 11 | `GET` | `/api/managers` | `routes.apps:list_managers` | `current_user` | `GET /v1/inventory/managers` | `arad.inventory:read` | Authenticated user (directory lookup for registration) |
-| 12 | `GET` | `/api/apps/{app_id}/tier` | `routes.tiers:tier` | `current_user` + `can_view` | `GET /v1/inventory/apps/{app_id}/tier` | `arad.inventory:read` | OpenFGA `viewer` on `arad_app:{app_id}` |
+| 12 | `GET` | `/api/apps/{app_id}/tier` | `routes.tiers:tier` | `current_user` + `can_view` | `GET /v1/governance/apps/{app_id}/tier` | `arad.governance:read` | OpenFGA `viewer` on `arad_app:{app_id}` |
 | 13 | `POST` | `/api/apps/{app_id}/register` | `routes.apps:register` | `require_role(developer, manager, platform_admin)` | `POST /v1/inventory/apps/{app_id}/register` | `arad.inventory:write` | `platform:member` (or admin) claiming unclaimed app |
 | 14 | `POST` | `/api/admin/sync` | `routes.apps:sync` | `require_role(platform_admin)` | `POST /v1/inventory/admin/sync` | `arad.inventory:admin` | OpenFGA `platform:admin` (or M2M sync job) |
-| 15 | `POST` | `/api/admin/retier` | `routes.tiers:retier` | `require_role(platform_admin)` | `POST /v1/inventory/admin/retier` | `arad.inventory:admin` | OpenFGA `platform:admin` |
-| 16 | `GET` | `/api/admin/ping` | `routes.admin:ping` | `require_role(platform_admin)` | `GET /v1/inventory/admin/ping` | `arad.inventory:admin` | OpenFGA `platform:admin` |
+| 15 | `POST` | `/api/admin/retier` | `routes.tiers:retier` | `require_role(platform_admin)` | `POST /v1/governance/admin/retier` | `arad.governance:admin` | OpenFGA `platform:admin` |
+| 16 | `GET` | `/api/admin/ping` | `routes.admin:ping` | `require_role(platform_admin)` | `GET /v1/portfolio/admin/ping` | `arad.inventory:admin` | OpenFGA `platform:admin` |
 
 #### B. Scanning & Dependencies Domain (`scanning_router` -> `arad.scanning:read`, `arad.scanning:write`, `arad.scanning:admin`)
 

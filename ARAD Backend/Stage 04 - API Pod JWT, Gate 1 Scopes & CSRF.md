@@ -332,3 +332,34 @@ api/
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/bff/ -q` (**`31 passed`**).
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `G2: data_owner` -> `"unexpected_write_scopes": []`, `"fixed": true`, `"verdict": "FIXED: data_owner gets reads + arad.notifications:write + arad.governance:write only"`.
 > - **Vault Records:** Checked off `G2` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G2` under `## Review` in `Stage 04`.
+
+### `G3` — Governance Routes Use Governance Scopes; Fix Doc Paths (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **G3** (`Governance routes use governance scopes; fix doc paths`): inspect `dev-vishal` and `Scopes Plan`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` & Docs):**
+> - `api/api/governance/controller.py` (`lines 105, 132`): `GET /v1/governance/apps/{app_id}/tier` checked `arad.inventory:read` and `POST /v1/governance/admin/retier` checked `arad.inventory:admin`. `portfolio/controller.py` (`line 194`) `GET /v1/portfolio/admin/ping` checked `arad.inventory:admin`.
+> - `ARAD Control Plane API Inventory & Okta Scopes Plan.md` (rows 12, 15, 16) still listed `/v1/inventory/...` target paths.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `g3_governance_scopes` probe to `arad-live-monitor/server.py` and **`G3: Gov Scopes`** button + **`11. G3 Gov Scopes`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"tier_x_required_scopes": ["arad.inventory:read"]`, `"retier_x_required_scopes": ["arad.inventory:admin"]`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Update `tier` to `arad.governance:read` and `retier` to `arad.governance:admin` (keep `ping` on `arad.inventory:admin`), refresh `openapi.snapshot.json`, and fix rows 12, 15, and 16 in `Scopes Plan`.
+
+#### Turn 2 · Approval, Implementation & Verification (`G3`)
+> [!quote] Prompt
+> Approve **G3** Turn 2: update governance scopes, refresh OpenAPI snapshot, fix `Scopes Plan` rows 12/15/16, verify in `arad-live-monitor`, check off `G3` boxes in `B2 Review`, log in `Stage 04`, and commit **G3**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Doc Changes:**
+>   - `api/api/governance/controller.py` <span class="src-ref" title="api/api/governance/controller.py :: tier(), retier()">&lt;/&gt;</span>: updated `tier` to `arad.governance:read` and `retier` to `arad.governance:admin`.
+>   - `api/tests/openapi.snapshot.json`: refreshed via `UPDATE_SNAPSHOT=1 uv run pytest tests/test_contract.py`.
+>   - `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: fixed rows 12, 15, and 16 target paths and scopes.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/shared/ tests/test_contract.py -q` (**`46 passed, 6 skipped`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000` & `:5175` and ran `G3: Gov Scopes` -> `"tier_x_required_scopes": ["arad.governance:read"]`, `"retier_x_required_scopes": ["arad.governance:admin"]`, `"ping_x_required_scopes": ["arad.inventory:admin"]`, `"fixed": true`.
+> - **Vault Records:** Checked off `G3` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G3` under `## Review` in `Stage 04`.

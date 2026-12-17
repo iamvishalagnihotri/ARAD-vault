@@ -1041,6 +1041,37 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "g3_governance_scopes":
+        from core.settings import Settings
+        from main import create_app
+
+        s = Settings(_env_file=None, APP_TYPE="api", database_url="sqlite://")
+        s.common.TELEMETRY_EXPORTER = "none"
+        paths = create_app(settings=s, scanners=[]).openapi().get("paths", {})
+        tier_scopes = paths.get("/v1/governance/apps/{app_id}/tier", {}).get("get", {}).get("x-required-scopes")
+        retier_scopes = paths.get("/v1/governance/admin/retier", {}).get("post", {}).get("x-required-scopes")
+        ping_scopes = paths.get("/v1/portfolio/admin/ping", {}).get("get", {}).get("x-required-scopes")
+        fixed = (
+            tier_scopes == ["arad.governance:read"]
+            and retier_scopes == ["arad.governance:admin"]
+            and ping_scopes == ["arad.inventory:admin"]
+        )
+        return {
+            "status": 200,
+            "via": "live-g3-probe",
+            "data": {
+                "review_item": "G3 — Governance routes use governance scopes; fix doc paths",
+                "tier_x_required_scopes": tier_scopes,
+                "retier_x_required_scopes": retier_scopes,
+                "ping_x_required_scopes": ping_scopes,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: tier -> arad.governance:read, retier -> arad.governance:admin, ping -> arad.inventory:admin"
+                    if fixed
+                    else f"GAP DETECTED: tier={tier_scopes}, retier={retier_scopes}"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

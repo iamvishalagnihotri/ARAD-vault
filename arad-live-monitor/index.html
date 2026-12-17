@@ -346,6 +346,7 @@ pre{
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('a3_jwks_503', 'A3: Unreachable JWKS -> 503', ['n-inv','n-okta'], ['f-bus-api']))"><i class="fa-solid fa-cloud-bolt" style="color:var(--c-support)"></i> A3: JWKS 503</button>
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g1_dev_bridge', 'G1: Remove Local Dev Gate 1 Bridge', ['n-spa','n-inv'], ['f-bus-api']))"><i class="fa-solid fa-ban" style="color:var(--c-redis)"></i> G1: Dev Bridge</button>
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g2_data_owner_scopes', 'G2: data_owner Scopes', ['n-bff','n-inv'], ['f-bff-plat']))"><i class="fa-solid fa-user-check" style="color:var(--c-authz)"></i> G2: data_owner</button>
+        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g3_governance_scopes', 'G3: Governance Route Scopes', ['n-gov','n-port'], ['f-bus-api']))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> G3: Gov Scopes</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
@@ -548,7 +549,8 @@ const STAGE_FLOWS = {
         { label: "7. A2 JWT Guard", fn: () => runAction("a2_jwt_guard", "A2: API JWT Startup Guard", ["n-inv","n-okta"], ["f-bus-api"]) },
         { label: "8. A3 JWKS 503", fn: () => runAction("a3_jwks_503", "A3: Unreachable JWKS -> 503", ["n-inv","n-okta"], ["f-bus-api"]) },
         { label: "9. G1 Dev Bridge", fn: () => runAction("g1_dev_bridge", "G1: Remove Local Dev Gate 1 Bridge", ["n-spa","n-inv"], ["f-bus-api"]) },
-        { label: "10. G2 data_owner", fn: () => runAction("g2_data_owner_scopes", "G2: data_owner Scopes", ["n-bff","n-inv"], ["f-bff-plat"]) }
+        { label: "10. G2 data_owner", fn: () => runAction("g2_data_owner_scopes", "G2: data_owner Scopes", ["n-bff","n-inv"], ["f-bff-plat"]) },
+        { label: "11. G3 Gov Scopes", fn: () => runAction("g3_governance_scopes", "G3: Governance Route Scopes", ["n-gov","n-port"], ["f-bus-api"]) }
       ]
     }
   ],

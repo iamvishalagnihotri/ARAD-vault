@@ -469,15 +469,20 @@ Still applies: R4 (rename the catalog to `arad.*`) and A1 (the admin bypass depe
 - `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: added `data_owner` to `"Granted To (Human Tiers)"` and Section 4.1.
 - `api/tests/bff/test_token_refresh.py`: expanded `test_role_tiered_scopes` to assert `data_owner` permissions; verified `ruff`, `tests/bff/` (`31 passed`), and `arad-live-monitor` `g2_data_owner_scopes` (`fixed: true`).
 
-### G3. Governance routes use governance scopes; fix doc paths (accepted; Vishal to do)
+### G3. Governance routes use governance scopes; fix doc paths (done)
 - **Found:** three routes check `inventory:*` although they no longer live under inventory. The scope doc still lists them under `/v1/inventory/...`, so the routes moved in B1 but the scopes and doc did not follow.
   - `GET /v1/governance/apps/{app_id}/tier` checks `inventory:read`.
   - `POST /v1/governance/admin/retier` checks `inventory:admin`.
   - `GET /v1/portfolio/admin/ping` checks `inventory:admin`.
-- [ ] tier → `arad.governance:read`.
-- [ ] retier → `arad.governance:admin`.
-- [ ] ping: keep `inventory:admin` or remove the route if it is only a test.
-- [ ] Correct the paths in the scope doc (rows 12, 15 and 16).
+- [x] tier → `arad.governance:read`.
+- [x] retier → `arad.governance:admin`.
+- [x] ping: keep `inventory:admin` or remove the route if it is only a test.
+- [x] Correct the paths in the scope doc (rows 12, 15 and 16).
+
+**Completed (2026-12-17):**
+- `api/api/governance/controller.py`: updated `/apps/{app_id}/tier` to `require_scope(["arad.governance:read"])` and `/admin/retier` to `require_scope(["arad.governance:admin"])`; kept `/v1/portfolio/admin/ping` on `arad.inventory:admin`.
+- `api/tests/openapi.snapshot.json`: refreshed via `UPDATE_SNAPSHOT=1 uv run pytest tests/test_contract.py` (`46 passed, 6 skipped` in `tests/shared/ tests/test_contract.py`).
+- `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: updated rows 12, 15, and 16 target paths and scopes; verified `arad-live-monitor` `g3_governance_scopes` (`fixed: true`).
 
 ---
 
