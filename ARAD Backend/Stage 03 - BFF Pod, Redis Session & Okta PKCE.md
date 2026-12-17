@@ -636,3 +636,31 @@ api/
 >   - `api/tests/bff/test_controller.py`: added `test_bff_proxy_returns_502_on_connect_error_and_504_on_timeout`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C2: Proxy 502/504` -> `"handles_timeout_504": true`, `"handles_upstream_error_502": true`, `"uses_problem_json": true`, `"fixed": true`, `"verdict": "FIXED: proxy_api returns 504 on TimeoutException and 502 on upstream errors (problem+json)"`.
 > - **Vault Records:** Checked off `- [x]` checkboxes for `R7`, `C1`, and `C2` + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C2` under `## Review` in `Stage 03`.
+
+### `C3` — Proxy Must Not Be Able to Leave `/v1` (`done`; `auth_compat.py` deletion stays for cutover)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **C3** (`Proxy must not be able to leave /v1`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/bff/controller.py :: proxy_api()` (`lines 438–440`) built `target_path = f"/v1/{path}"` directly without checking dot segments or normalized paths, allowing `%2E%2E` / `..%2F` to escape `/v1/` on `:8000`.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `c3_proxy_traversal` probe to `arad-live-monitor/server.py` and **`C3: Path Traversal`** button + **`0l. C3 Traversal`** step in `index.html`.
+> - Live probe output before fix against `:8001` → `:8000`: `{"/v1/%2E%2E/docs": 200, "/v1/..%2Fdocs": 200, "/v1/..%2Fapi%2Fme": 401}`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Check decoded path segments and `posixpath.normpath` in `proxy_api()`, returning `404` if any segment is `"."` or `".."` or if the resolved path does not start with `"/v1/"`; add tests for all three probe paths.
+
+#### Turn 2 · Approval, Implementation & Verification (`C3`)
+> [!quote] Prompt
+> Approve **C3** Turn 2: implement the `/v1/` path traversal guard, add tests, verify in `arad-live-monitor`, check off `C3` boxes in `B2 Review`, log in `Stage 03`, and commit **C3**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: proxy_api()">&lt;/&gt;</span>: added `unquote(path)` + `posixpath.normpath` guard returning `404` on `.` / `..` segments or paths escaping `/v1/`.
+>   - `api/tests/bff/test_controller.py`: added parametrized `test_bff_proxy_blocks_path_traversal_leaving_v1` for `/v1/..%2Fapi%2Fme`, `/v1/%2E%2E/docs`, and `/v1/..%2Fdocs`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C3: Path Traversal` -> `{"/v1/%2E%2E/docs": 404, "/v1/..%2Fdocs": 404, "/v1/..%2Fapi%2Fme": 404}`, `"fixed": true`, `"verdict": "FIXED: all traversal probes blocked with 404 inside proxy_api"`.
+> - **Vault Records:** Checked off `C3` proxy checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C3` under `## Review` in `Stage 03`.

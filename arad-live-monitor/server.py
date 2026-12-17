@@ -797,6 +797,38 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "c3_proxy_traversal":
+        async with httpx.AsyncClient(base_url=BFF_URL, timeout=5.0) as probe:
+            await probe.post(
+                "/auth/dev-login",
+                json={"email": req.email},
+                headers={"X-CSRF-Token": "1"},
+            )
+            r_docs_enc = await probe.get("/v1/%2E%2E/docs")
+            r_docs_raw = await probe.get("/v1/..%2Fdocs")
+            r_api_me = await probe.get("/v1/..%2Fapi%2Fme")
+            await probe.post("/auth/logout", headers={"X-CSRF-Token": "1"})
+
+        statuses = {
+            "/v1/%2E%2E/docs": r_docs_enc.status_code,
+            "/v1/..%2Fdocs": r_docs_raw.status_code,
+            "/v1/..%2Fapi%2Fme": r_api_me.status_code,
+        }
+        fixed = all(code == 404 for code in statuses.values())
+        return {
+            "status": 200,
+            "via": "live-c3-probe",
+            "data": {
+                "review_item": "C3 — Proxy must not be able to leave /v1 (return 404 on traversal)",
+                "probe_statuses": statuses,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: all traversal probes blocked with 404 inside proxy_api"
+                    if fixed
+                    else f"GAP DETECTED: proxy escaped /v1/ ({statuses})"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

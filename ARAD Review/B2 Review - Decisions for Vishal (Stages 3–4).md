@@ -340,14 +340,18 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 - `api/bff/controller.py`: extracted `_problem()` (`application/problem+json`) and wrapped `get_main_api_client().request(...)` in `proxy_api()` with `except httpx.TimeoutException` -> `504` (`Gateway Timeout`) and `except httpx.RequestError` -> `502` (`Bad Gateway`).
 - `api/tests/bff/test_controller.py`: added `test_bff_proxy_returns_502_on_connect_error_and_504_on_timeout`; verified `arad-live-monitor` `c2_proxy_502` (`fixed: true`).
 
-### C3. Proxy must not be able to leave `/v1` (accepted; Vishal to do)
+### C3. Proxy must not be able to leave `/v1` (proxy guard done; `auth_compat.py` deletion stays for BFF cutover / A4)
 - **Found:** a logged-in browser requesting `/v1/..%2Fapi%2Fme` reaches the API pod's **`/api/me`**. `/v1/%2E%2E/docs` reached `/docs` the same way.
   - **Cause:** FastAPI decodes `%2F`, the proxy builds `/v1/../api/me`, and httpx resolves the `..`.
   - **Why it matters:** the API pod still serves the old login routes (`api/control_plane/auth_compat.py`: `/api/auth/*`, `/api/me`).
   - HOV builds the path the same way, so it very likely has the same gap (not tested against HOV).
-- [ ] After building `target_path`, return 404 if any path segment is `..` or `.`, or if the resolved path does not start with `/v1/`.
-- [ ] Add tests for the three probe paths above.
+- [x] After building `target_path`, return 404 if any path segment is `..` or `.`, or if the resolved path does not start with `/v1/`.
+- [x] Add tests for the three probe paths above.
 - [ ] When the BFF goes live, delete `auth_compat.py` and the API pod's `SessionMiddleware` (already intended by the plan).
+
+**Completed (2026-12-17):**
+- `api/bff/controller.py`: `proxy_api()` now inspects `unquote(path)` + raw path segments and `posixpath.normpath(f"/v1/{decoded_path}")`, returning `404` if any segment is `"."` or `".."` or if the resolved path does not start with `"/v1/"`.
+- `api/tests/bff/test_controller.py`: added parametrized `test_bff_proxy_blocks_path_traversal_leaving_v1` for `/v1/..%2Fapi%2Fme`, `/v1/%2E%2E/docs`, and `/v1/..%2Fdocs`; verified `arad-live-monitor` `c3_proxy_traversal` (all `404`, `fixed: true`). *(Legacy `auth_compat.py` removal remains tracked for BFF cutover / A4.)*
 
 ### C4. Proxy must drop `Set-Cookie` from API responses (accepted; Vishal to do)
 - **Found:** a `Set-Cookie` header from the API pod is passed through to the browser. The API pod still runs the old cookie login (`arad_session`). The browser should only ever hold `bff.sid`. HOV also passes all headers through.
