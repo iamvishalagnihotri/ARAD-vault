@@ -642,6 +642,49 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "r9_dev_jwt":
+        async with httpx.AsyncClient(base_url=BFF_URL, timeout=5.0) as probe:
+            r_login = await probe.post(
+                "/auth/dev-login",
+                json={"email": req.email},
+                headers={"X-CSRF-Token": "1"},
+            )
+            cookie = r_login.cookies.get("bff.sid") or probe.cookies.get("bff.sid") or ""
+            sid = _signer.unsign(cookie, max_age=28800).decode() if cookie else ""
+            access_token = ""
+            if sid:
+                r = await _get_redis()
+                try:
+                    keys = await r.keys(f"*bff:token:{sid}")
+                    raw_tok = await r.get(keys[0]) if keys else None
+                    if raw_tok:
+                        access_token = json.loads(raw_tok).get("access_token", "")
+                finally:
+                    await r.aclose()
+            r_proxy = await probe.get("/v1/inventory/apps")
+            if cookie:
+                await probe.post("/auth/logout", headers={"X-CSRF-Token": "1"})
+
+        is_plain = access_token.startswith("dev-token:")
+        is_jwt = access_token.startswith("eyJ") and len(access_token.split(".")) == 3
+        fixed = is_jwt and not is_plain and r_proxy.status_code == 200
+        return {
+            "status": 200,
+            "via": "live-r9-probe",
+            "data": {
+                "review_item": "R9 — Dev login must send a real signed JWT",
+                "access_token_prefix": access_token[:32] + ("..." if len(access_token) > 32 else ""),
+                "is_jwt_format": is_jwt,
+                "is_plain_dev_token": is_plain,
+                "proxy_v1_inventory_status": r_proxy.status_code,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: dev-login stores a real signed JWT and /v1 proxy succeeds (200)"
+                    if fixed
+                    else f"GAP DETECTED: dev-login stores plain string; /v1 proxy returned {r_proxy.status_code}"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

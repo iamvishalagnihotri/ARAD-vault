@@ -250,7 +250,7 @@ until OpenFGA (B3/B4) replaces role checks.
 - `api/bff/controller.py`: added `_sync_okta_user(email, name, role, write_audit=...)` called from `callback()` to upsert `User` (`email`, `name`, `role`), block `not user.active` with `403` `{"detail": "Account is inactive"}` (destroying pre-login session/tokens), and write `audit.log(db, user.email, "login", "user", user.id, {"method": "okta"})` on initial login.
 - `api/tests/bff/test_controller.py`: added isolated per-test SQLite DB initialization in `_bff_test_app` plus `test_bff_callback_upserts_user_updates_role_audits_and_blocks_inactive`; verified `arad-live-monitor` `r8_user_sync` (`fixed: true`).
 
-### R9. Dev login must send a real signed JWT (accepted; Vishal to do)
+### R9. Dev login must send a real signed JWT (done; API proxy awaits A2/G1 middleware mount)
 
 **Problem.** `/auth/dev-login` stores the access token as the plain string `dev-token:<email>`. The
 API pod accepts only signed JWTs (`services/auth/fga_auth_middleware.py`), and nothing accepts
@@ -261,6 +261,12 @@ access token: `sub` = email, `scp` = `scopes_for_role(role)`, `iss`, `aud`, `exp
 trusts that key **only when `ENV=local` and `AUTH_MODE=dev`**, using the existing startup validator
 so it can't be switched on anywhere else. Dev mode then runs the same token checks as production.
 The 4C test change to RS256 test tokens may already provide most of this; reuse it.
+
+**Completed (2026-12-17):**
+- `api/services/auth/jwt_validator.py`: added `LOCAL_DEV_ISSUER`, `LOCAL_DEV_AUDIENCE`, `dev_jwt_signing_key()`, and `HS256` local-dev validation in `JWTValidator` strictly gated to `env == "local" and auth_mode == "dev"` when `OKTA_JWKS_URI` is unset.
+- `api/bff/service.py` & `api/bff/controller.py`: added `mint_dev_access_token(email, scopes, role)` (`sub`, `uid`, `email`, `scp`, `groups`, `iss`, `aud`, `iat`, `exp`) and replaced `f"dev-token:{email}"` in `dev_login()`.
+- `api/tests/bff/test_controller.py` & `api/tests/shared/test_jwt_validator.py`: added `test_bff_dev_login_mints_signed_jwt_accepted_by_api_validator` and `test_jwt_validator_refuses_dev_key_outside_local_dev` (`574 passed, 6 skipped`).
+- **Live monitor (`r9_dev_jwt`):** confirmed `is_jwt_format: true` (`eyJ...`) and `is_plain_dev_token: false`; live `:8000` `/v1/inventory/apps` still returns `401 Missing authentication context` until `A2`/`G1` mounts `FGAAuthMiddleware` when `OKTA_JWKS_URI` is empty (`core/middleware.py:80`).
 
 ### R7. Two-step login as in HOV: ask for login basics first, then top up to the role's scopes (accepted; Vishal to do)
 

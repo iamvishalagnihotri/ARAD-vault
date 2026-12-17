@@ -516,3 +516,34 @@ api/
 >   - `api/tests/bff/test_controller.py`: initialized isolated per-test SQLite DB in `_bff_test_app` and added `test_bff_callback_upserts_user_updates_role_audits_and_blocks_inactive`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R8: Okta User Sync` -> `"callback_upserts_user": true`, `"callback_checks_user_active": true`, `"callback_writes_okta_audit": true`, `"fixed": true`, `"verdict": "FIXED: BFF /auth/callback upserts Okta user + role, blocks inactive (403), and writes audit_log"`.
 > - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R8` under `## Review` in `Stage 03`.
+
+### `R9` — Dev Login Must Send a Real Signed JWT (`done`; proxy awaits `A2`/`G1`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R9** (`Dev login must send a real signed JWT`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/bff/controller.py :: dev_login()` (`lines 370–377`) stored `"access_token": f"dev-token:{email}"` instead of a signed JWT.
+> - `api/services/auth/jwt_validator.py` & `fga_auth_middleware.py` require a signed JWT carrying `sub`, `uid`, `email`, `scp`, `groups`, `iss`, `aud`, `exp`, causing `/v1/*` proxy calls to fail in local dev mode.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r9_dev_jwt` probe to `arad-live-monitor/server.py` and **`R9: Dev JWT`** button + **`0h. R9 Dev JWT`** step in `index.html`.
+> - Live probe output before fix: `"access_token_prefix": "dev-token:adam.admin@example.com"`, `"is_plain_dev_token": true`, `"proxy_v1_inventory_status": 401`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution:**
+> - Mint an `HS256` JWT in `dev_login()` via `mint_dev_access_token()` using a SHA-256 key derived from `SESSION_SECRET`, and validate it in `JWTValidator` strictly when `ENV=local` and `AUTH_MODE=dev` (refusing outside `local`/`dev`).
+
+#### Turn 2 · Approval, Implementation & Verification (`R9`)
+> [!quote] Prompt
+> Approve **R9** Turn 2: implement local-dev JWT minting and validation, add tests, verify in `arad-live-monitor`, log in `B2 Review` & `Stage 03`, and commit **R9**.
+
+> [!abstract]- Response (Full Details)
+> - **Code Changes (`dev-vishal`):**
+>   - `api/services/auth/jwt_validator.py` <span class="src-ref" title="api/services/auth/jwt_validator.py :: JWTValidator, dev_jwt_signing_key()">&lt;/&gt;</span>: added `LOCAL_DEV_ISSUER`, `LOCAL_DEV_AUDIENCE`, `dev_jwt_signing_key()`, and `HS256` validation strictly when `env == "local" and auth_mode == "dev"` and `OKTA_JWKS_URI` is unset.
+>   - `api/bff/service.py` & `api/bff/controller.py` <span class="src-ref" title="api/bff/service.py :: mint_dev_access_token(), api/bff/controller.py :: dev_login()">&lt;/&gt;</span>: added `mint_dev_access_token()` and updated `dev_login()` to store the signed JWT.
+> - **Tests Added:** `test_bff_dev_login_mints_signed_jwt_accepted_by_api_validator` (`tests/bff/test_controller.py`) and `test_jwt_validator_refuses_dev_key_outside_local_dev` (`tests/shared/test_jwt_validator.py`).
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`574 passed, 6 skipped`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000`, `:8001`, & `:5175` and ran `R9: Dev JWT` -> `"access_token_prefix": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpX..."`, `"is_jwt_format": true`, `"is_plain_dev_token": false`; live `/v1/inventory/apps` on `:8000` still returned `401 Missing authentication context` because `FGAAuthMiddleware` is gated on `OKTA_JWKS_URI` in `core/middleware.py:80` (tracked under **A2 / G1**).
+> - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R9` under `## Review` in `Stage 03`.
