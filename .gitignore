@@ -5,6 +5,6 @@ Thumbs.db
 .env.*
 !.env.example
 *.pem
-*.key
 *.tfstate*
-__pycache__/
+*.tfplan
+tfplan*
