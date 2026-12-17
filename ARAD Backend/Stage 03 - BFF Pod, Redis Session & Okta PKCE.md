@@ -132,6 +132,7 @@ api/
 | Area | Before (Old ARAD) | HOV Reference (`hov-apis`) | After (New ARAD) | Why This Benefits ARAD |
 |---|---|---|---|---|
 | **Auth Endpoints (`/auth/*`)** <span class="src-ref" title="api/bff/controller.py :: login(), callback(), me(), logout() & models.py :: MeResponse">&lt;/&gt;</span> | Auth routes lived inside the API pod (`/api/auth/*`, `/api/me`) sharing `SessionMiddleware` | Dedicated `APP_TYPE=bff` pod serving `/health`, `/auth/{login,callback,me,logout}`, and `/v1/*` proxy | `api/bff/{models,controller}.py` wired via `core/app_registry.py` (`APP_TYPE=bff`) with `BFFSessionMiddleware` | Keeps browser cookies same-origin and separates user OIDC sessions from stateless API pods |
+| **Two-Step Login & Scope Top-Up** <span class="src-ref" title="api/bff/service.py :: _LOGIN_SCOPES, scopes_for_role() & api/bff/controller.py :: callback()">&lt;/&gt;</span> | Single-step `/api/auth/login` | Round 1 asks `openid profile email offline_access`; OpenFGA resolves role, then silent `prompt=none` top-up | Round 1 asks `openid profile email offline_access groups` (**temporary** `groups` until B3/B4 OpenFGA); callback maps role, then silent `prompt=none` top-up grants `arad.*` scopes (falling back to visible `/auth/login` if top-up fails) | Prevents issuing `arad.*` scopes to unmapped users before role verification |
 | **Upstream `/v1/*` Proxy** <span class="src-ref" title="api/bff/controller.py :: proxy_api(), _PROXY_DROPPED_HEADERS">&lt;/&gt;</span> | Frontend called API pod directly with session cookie | `_proxy_request()` strips `_PROXY_DROPPED_HEADERS` (`cookie`, `x-user-id`, `x-forwarded-*`) and injects `Bearer` JWT | `proxy_api()` strips spoofed headers, forwards client IP + `x-correlation-id`, and attaches Redis-backed Okta `Bearer` token | Prevents header-spoofing and keeps JWTs invisible to browser JavaScript |
 | **Local Dev Fallback (`D1`)** <span class="src-ref" title="api/bff/controller.py :: _require_dev_mode(), dev_users(), dev_login()">&lt;/&gt;</span> | Always mounted `/api/auth/{users,dev-login}` when `AUTH_MODE=dev` | N/A | `/auth/users` and `/auth/dev-login` return **`404`** unless `auth_mode == "dev" and env == "local"` | Allows offline dev/E2E testing without Okta while failing closed in QA/Prod |
 
@@ -547,3 +548,35 @@ api/
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`574 passed, 6 skipped`**).
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000`, `:8001`, & `:5175` and ran `R9: Dev JWT` -> `"access_token_prefix": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpX..."`, `"is_jwt_format": true`, `"is_plain_dev_token": false`; live `/v1/inventory/apps` on `:8000` still returned `401 Missing authentication context` because `FGAAuthMiddleware` is gated on `OKTA_JWKS_URI` in `core/middleware.py:80` (tracked under **A2 / G1**).
 > - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R9` under `## Review` in `Stage 03`.
+
+### `R7` — Two-Step Login as in HOV (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R7** (`Two-step login as in HOV`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution strictly matching `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` vs. `B2 Review`):**
+> - `api/bff/service.py` (`lines 46–108`): `scopes_for_role(None)` returned `_BASE_SCOPES`, requesting 7 `arad.*` scopes up front before the user's role was known.
+> - `api/bff/controller.py` (`lines 179–186`): on `scope_topup` errors (`login_required`, `interaction_required`, `consent_required`), `callback()` kept the round-1 session and redirected to `{origin}{original_uri}` (which would leave zero `arad.*` scopes once round 1 only requests login basics).
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r7_two_step_login` probe to `arad-live-monitor/server.py` and **`R7: 2-Step Login`** button + **`0i. R7 2-Step`** step in `index.html`.
+> - Live probe output before fix: `"arad_scopes_requested_upfront"` had 7 `arad.*` scopes, `"fixed": false`, `"verdict": "GAP DETECTED: initial login asks 7 arad.* scopes upfront & topup failure keeps session"`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Split `_BASE_SCOPES` into `_LOGIN_SCOPES = ("openid", "profile", "email", "offline_access", "groups")` (temporary `"groups"` until B3/B4 OpenFGA) and `_READ_SCOPES = BASE_ARAD_SCOPES`; `scopes_for_role(None)` returns `list(_LOGIN_SCOPES)`.
+> - Change `scope_topup` failure branch in `callback()` to clear tokens/session (`delete_token` + `session.destroy()`) and redirect to `/auth/login?return_to=...` for a visible Okta login.
+
+#### Turn 2 · Approval, Implementation & Verification (`R7`)
+> [!quote] Prompt
+> Approve **R7** Turn 2: implement two-step login and top-up failure re-login, update tests, verify in `arad-live-monitor`, update `Stage 03` + `B2 Review`, and commit **R7**.
+
+> [!abstract]- Response (Full Details)
+> - **Code Changes (`dev-vishal`):**
+>   - `api/bff/service.py` <span class="src-ref" title="api/bff/service.py :: _LOGIN_SCOPES, _READ_SCOPES, scopes_for_role()">&lt;/&gt;</span>: split `_BASE_SCOPES` into `_LOGIN_SCOPES` (5 scopes) and `_READ_SCOPES`; `scopes_for_role(None)` returns `list(_LOGIN_SCOPES)`.
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: callback()">&lt;/&gt;</span>: `scope_topup` failure (`login_required`, `interaction_required`, `consent_required`) now clears tokens/session and redirects (`302`) to `/auth/login?return_to={original_uri}`.
+>   - Updated `arad-live-monitor/server.py` (`r4_scope_drift`, `r6_groups_and_role`, `r7_two_step_login`) for `_LOGIN_SCOPES` / `_READ_SCOPES`.
+> - **Tests Updated & Added (`api/tests/bff/test_controller.py`):** updated `test_bff_silent_prompt_none_scope_topup_and_fallback` and added `test_bff_two_step_login_requests_login_basics_and_tops_up_developer`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R7: 2-Step Login` -> `"initial_login_scopes": ["openid","profile","email","offline_access","groups"]`, `"arad_scopes_requested_upfront": []`, `"topup_error_keeps_session": false`, `"fixed": true`, `"verdict": "FIXED: initial login asks only OIDC+groups; failed silent top-up triggers visible login"`.
+> - **Vault Records:** Updated `Stage 03` (`3C` Two-Step Login row + `### R7`) and appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`.

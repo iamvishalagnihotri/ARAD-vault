@@ -507,7 +507,7 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
     if action == "r4_scope_drift":
         import re
 
-        from bff.service import _ADMIN_SCOPES, _BASE_SCOPES, _WRITE_SCOPES
+        from bff.service import _ADMIN_SCOPES, _LOGIN_SCOPES, _READ_SCOPES, _WRITE_SCOPES
         from services.auth.scope_validator import CORE_SCOPE_CATALOG
 
         locals_tf = ARAD_ROOT / "infra" / "terraform" / "okta" / "locals.tf"
@@ -516,7 +516,9 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
 
         oidc_builtin = {"openid", "profile", "email", "offline_access", "groups"}
         bff_arad_scopes = sorted(
-            s for s in (*_BASE_SCOPES, *_WRITE_SCOPES, *_ADMIN_SCOPES) if s not in oidc_builtin
+            s
+            for s in (*_LOGIN_SCOPES, *_READ_SCOPES, *_WRITE_SCOPES, *_ADMIN_SCOPES)
+            if s not in oidc_builtin
         )
         api_catalog = sorted(CORE_SCOPE_CATALOG)
 
@@ -579,11 +581,11 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
         }
     if action == "r6_groups_and_role":
         from bff.models import MeResponse
-        from bff.service import _BASE_SCOPES, scopes_for_role
+        from bff.service import _LOGIN_SCOPES, scopes_for_role
 
         ctrl_text = (ARAD_API_DIR / "bff" / "controller.py").read_text(encoding="utf-8")
         has_dev_fallback = 'else "developer"' in ctrl_text or 'session.get("role", "developer")' in ctrl_text
-        groups_in_base = "groups" in _BASE_SCOPES
+        groups_in_base = "groups" in _LOGIN_SCOPES
         groups_in_default_tier = "groups" in scopes_for_role(None)
         me_default = MeResponse.model_fields["role"].default
         fixed = groups_in_base and groups_in_default_tier and not has_dev_fallback and me_default != "developer"
@@ -682,6 +684,34 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                     "FIXED: dev-login stores a real signed JWT and /v1 proxy succeeds (200)"
                     if fixed
                     else f"GAP DETECTED: dev-login stores plain string; /v1 proxy returned {r_proxy.status_code}"
+                ),
+            },
+        }
+    if action == "r7_two_step_login":
+        from bff.service import scopes_for_role
+
+        initial_scopes = scopes_for_role(None)
+        arad_upfront = [s for s in initial_scopes if s.startswith("arad.")]
+        ctrl_text = (ARAD_API_DIR / "bff" / "controller.py").read_text(encoding="utf-8")
+        err_start = ctrl_text.find("if error:")
+        err_end = ctrl_text.find('pkce = session.get("pkce")\n', err_start)
+        err_src = ctrl_text[err_start:err_end] if err_start != -1 and err_end != -1 else ""
+        keeps_empty_session = 'f"{origin}{original_uri}"' in err_src
+        fixed = len(arad_upfront) == 0 and "groups" in initial_scopes and not keeps_empty_session
+
+        return {
+            "status": 200,
+            "via": "live-r7-probe",
+            "data": {
+                "review_item": "R7 — Two-step login: login basics (+groups) first, then top up; visible login on topup error",
+                "initial_login_scopes": initial_scopes,
+                "arad_scopes_requested_upfront": arad_upfront,
+                "topup_error_keeps_session": keeps_empty_session,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: initial login asks only OIDC+groups; failed silent top-up triggers visible login"
+                    if fixed
+                    else f"GAP DETECTED: initial login asks {len(arad_upfront)} arad.* scopes upfront & topup failure keeps session"
                 ),
             },
         }

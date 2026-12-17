@@ -268,7 +268,7 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 - `api/tests/bff/test_controller.py` & `api/tests/shared/test_jwt_validator.py`: added `test_bff_dev_login_mints_signed_jwt_accepted_by_api_validator` and `test_jwt_validator_refuses_dev_key_outside_local_dev` (`574 passed, 6 skipped`).
 - **Live monitor (`r9_dev_jwt`):** confirmed `is_jwt_format: true` (`eyJ...`) and `is_plain_dev_token: false`; live `:8000` `/v1/inventory/apps` still returns `401 Missing authentication context` until `A2`/`G1` mounts `FGAAuthMiddleware` when `OKTA_JWKS_URI` is empty (`core/middleware.py:80`).
 
-### R7. Two-step login as in HOV: ask for login basics first, then top up to the role's scopes (accepted; Vishal to do)
+### R7. Two-step login as in HOV: ask for login basics first, then top up to the role's scopes (done)
 
 **What we found:**
 - HOV's first Okta request asks only for `openid profile email offline_access`.
@@ -295,6 +295,12 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
   - add a test that a user with no ARAD role is refused before any top-up;
   - add a test that a failed top-up leads to a full login.
 - [ ] Vault Stage 3 note: describe the two-step login and the temporary `groups` deviation.
+
+**Completed (2026-12-17):**
+- `api/bff/service.py`: split `_BASE_SCOPES` into `_LOGIN_SCOPES = ("openid", "profile", "email", "offline_access", "groups")` (temporary `"groups"` until B3/B4 OpenFGA) and `_READ_SCOPES = BASE_ARAD_SCOPES`; `scopes_for_role(None)` returns only `_LOGIN_SCOPES`.
+- `api/bff/controller.py`: `callback()`'s `scope_topup` error branch (`login_required`, `interaction_required`, `consent_required`) now clears tokens/session (`delete_token` + `session.destroy()`) and redirects (`302`) to `/auth/login?return_to=...` for a visible login instead of keeping an empty-ARAD-scope session.
+- `api/tests/bff/test_controller.py`: updated `test_bff_silent_prompt_none_scope_topup_and_fallback` to verify redirect to `/auth/login?return_to=/portfolio` + `401` on `/auth/me`, and added `test_bff_two_step_login_requests_login_basics_and_tops_up_developer`.
+- Updated `Stage 03 - BFF Pod, Redis Session & Okta PKCE.md` (`3C` two-step login note + `## Review` -> `### R7`) and verified `arad-live-monitor` `r7_two_step_login` (`fixed: true`).
 
 **Effort:** about half a day including tests.
 **Cost:** one extra invisible redirect on every login.
