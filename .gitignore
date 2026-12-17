@@ -4,6 +4,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+.okta/
+.terraform/
 *.pem
 *.tfstate*
 *.tfplan
