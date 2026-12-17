@@ -1105,21 +1105,111 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "okta_prereqs":
+        from core.settings import get_bff_settings, get_settings
+        from services.auth.scope_validator import CORE_SCOPE_CATALOG
+
+        s = get_settings()
+        b = get_bff_settings()
+        redis_snap = await _redis_snapshot()
+        api_h = await _api_client.get("/v1/health")
+        bff_h = await _bff_client.get("/health")
+
+        missing_env = [
+            name
+            for name, val in (
+                ("OKTA_ISSUER", s.common.OKTA_ISSUER),
+                ("OKTA_JWKS_URI", s.common.OKTA_JWKS_URI),
+                ("OKTA_CLIENT_ID", b.OKTA_CLIENT_ID),
+            )
+            if not val
+        ]
+        discovery: dict[str, Any] = {"checked": False}
+        if s.common.OKTA_ISSUER:
+            disc_url = f"{s.common.OKTA_ISSUER.rstrip('/')}/.well-known/openid-configuration"
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as hc:
+                    dr = await hc.get(disc_url)
+                    if dr.status_code == 200:
+                        djson = dr.json()
+                        supported = set(djson.get("scopes_supported") or [])
+                        missing_tf_scopes = sorted((CORE_SCOPE_CATALOG | {"groups"}) - supported)
+                        discovery = {
+                            "checked": True,
+                            "status": 200,
+                            "missing_scopes_in_okta": missing_tf_scopes,
+                            "terraform_r4_applied": len(missing_tf_scopes) == 0,
+                        }
+                    else:
+                        discovery = {"checked": True, "status": dr.status_code}
+            except Exception as exc:
+                discovery = {"checked": True, "error": str(exc)}
+
+        ready_for_live_okta = (
+            bool(redis_snap.get("connected"))
+            and api_h.status_code == 200
+            and bff_h.status_code == 200
+            and not missing_env
+            and discovery.get("terraform_r4_applied", False)
+        )
+        return {
+            "status": 200,
+            "via": "live-okta-prereqs",
+            "data": {
+                "stack": {
+                    "redis_connected": bool(redis_snap.get("connected")),
+                    "api_8000_health": api_h.status_code,
+                    "bff_8001_health": bff_h.status_code,
+                },
+                "auth_mode": s.auth_mode,
+                "env": s.env,
+                "missing_okta_env_vars": missing_env,
+                "expected_audience": s.common.EXPECTED_AUDIENCE,
+                "audience_matches_arad": s.common.EXPECTED_AUDIENCE == "api://arad",
+                "okta_redirect_uri": b.OKTA_REDIRECT_URI,
+                "redirect_points_to_bff_8001": ":8001/auth/callback" in b.OKTA_REDIRECT_URI,
+                "okta_discovery": discovery,
+                "live_okta_login_url": "http://127.0.0.1:8001/auth/login",
+                "ready_for_live_okta_browser_login": ready_for_live_okta,
+                "verdict": (
+                    "READY: Run http://127.0.0.1:8001/auth/login in Chrome for live Okta E2E"
+                    if ready_for_live_okta
+                    else f"DEV STACK HEALTHY; for live Okta set {missing_env}, EXPECTED_AUDIENCE=api://arad, OKTA_REDIRECT_URI=http://127.0.0.1:8001/auth/callback & run terraform apply"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
+        from core.settings import get_bff_settings, get_settings
 
+        s = get_settings()
+        b = get_bff_settings()
         pkce = generate_pkce()
         state = str(uuid.uuid4())
         live_probe: dict[str, Any]
-        try:
-            r = await _bff_client.get("/auth/login", follow_redirects=False)
+        if s.common.OKTA_ISSUER and b.OKTA_CLIENT_ID:
+            try:
+                r = await _bff_client.get("/auth/login", follow_redirects=False)
+                live_probe = {
+                    "bff_status": r.status_code,
+                    "location": r.headers.get("location"),
+                    "detail": None if r.status_code == 302 else r.text[:240],
+                }
+            except Exception as exc:
+                live_probe = {"bff_status": 0, "error": str(exc)}
+        else:
             live_probe = {
-                "bff_status": r.status_code,
-                "location": r.headers.get("location"),
-                "detail": None if r.status_code == 302 else r.text[:240],
+                "mode": "dev-mode-preflight",
+                "ready_for_oidc": False,
+                "missing": [
+                    k
+                    for k, v in (
+                        ("OKTA_ISSUER", s.common.OKTA_ISSUER),
+                        ("OKTA_CLIENT_ID", b.OKTA_CLIENT_ID),
+                    )
+                    if not v
+                ],
             }
-        except Exception as exc:
-            live_probe = {"bff_status": 0, "error": str(exc)}
 
         return {
             "status": 200,
@@ -1131,7 +1221,8 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 "code_challenge": pkce["code_challenge"],
                 "code_verifier_preview": f"{pkce['code_verifier'][:12]}... (kept server-side in Redis)",
                 "state": state,
-                "scopes_requested": scopes_for_role("developer"),
+                "round_1_login_scopes": scopes_for_role(None),
+                "round_2_developer_scopes": scopes_for_role("developer"),
                 "live_bff_probe": live_probe,
             },
         }

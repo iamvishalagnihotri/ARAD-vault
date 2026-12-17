@@ -337,6 +337,7 @@ pre{
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/inventory/apps', 'n-inv'))"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Proxy /v1/inventory/apps</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/portfolio', 'n-port'))"><i class="fa-solid fa-chart-line" style="color:var(--c-core)"></i> Proxy /v1/portfolio</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/cost/showback', 'n-cost'))"><i class="fa-solid fa-coins" style="color:var(--c-support)"></i> Proxy /v1/cost/showback</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('okta_prereqs', 'Okta E2E Prereq Check', ['n-bff','n-okta','n-redis','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-list-check" style="color:var(--c-okta)"></i> Okta Prereqs</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('okta_pkce', 'Okta PKCE S256', ['n-user','n-spa','n-bff','n-okta','n-redis'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Okta PKCE S256</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('csrf_403', 'B12 CSRF Check', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-shield-virus" style="color:var(--c-redis)"></i> CSRF 403</button>
@@ -529,11 +530,11 @@ const STAGE_FLOWS = {
     {
       name: "Flow 3B · Okta PKCE S256",
       steps: [
+        { label: "0. Okta Prereqs", fn: () => runAction("okta_prereqs", "Okta E2E Prereq Check", ["n-bff","n-okta","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
         { label: "1. Ping Stack", fn: () => pingStatus() },
         { label: "2. Okta PKCE S256", fn: () => runAction("okta_pkce", "Okta PKCE S256", ["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
-        { label: "3. Callback -> Session", fn: () => runAction("dev_login", "Callback -> Redis Session", ["n-bff","n-redis","n-db"], ["f-bff-plat"]) },
-        { label: "4. GET /auth/me", fn: () => runAction("me", "GET /auth/me", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "5. Inspect Redis", fn: () => loadRedis() }
+        { label: "3. Dev JWT -> API", fn: () => runAction("r9_dev_jwt", "R9: Dev Login Signed JWT", ["n-bff","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "4. Inspect Redis", fn: () => loadRedis() }
       ]
     }
   ],
