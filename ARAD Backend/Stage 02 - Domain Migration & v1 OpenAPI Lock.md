@@ -211,6 +211,9 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 - **Deleted Legacy Directory:** Removed `api/app/` completely (`0` remaining `from app.` / `import app.` references in code).
 - **Post-Cleanup Quality Gates:** `uv run ruff check .` → **`All checks passed!`** · `uv run ruff format --check .` → **`84 files already formatted`** · `uv run alembic heads` → **`c90c9cb37b2a (head)`** · `uv run pytest tests/test_contract.py -q` → **`38 passed, 6 skipped`** · Full `uv run pytest -ra` → **`542 passed, 6 skipped, 1 warning in 57.56s`**.
 
+> [!tip] Interactive Live Monitor (`Stage 2` & `Database & Redis` Tabs) <span class="src-ref" title="ARAD vault/arad-live-monitor/server.py :: openapi, proxy, monitor_db_table()">&lt;/&gt;</span>
+> In `arad-live-monitor` (`http://127.0.0.1:5175`), run the **`Stage 2`** tab to inspect `/openapi.json` (`41` paths, `35` `/v1/*`) and sweep all 5 domain routers, plus **`Database & Redis`** to query live `arad.db` tables (`users`, `applications`, `audit_log`).
+
 ---
 
 ## Part II — Interactive Prompt & Response Log

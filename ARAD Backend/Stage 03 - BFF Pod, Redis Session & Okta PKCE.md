@@ -71,11 +71,11 @@ api/
 
 #### `3A` Architecture Shift: Before (Old ARAD) vs HOV Reference vs After (New ARAD)
 
-| Area                    | Before (Old ARAD)                                                                                   | HOV Reference (`hov-apis`)                                                                       | After (New ARAD)                                                                                                                    | Why This Benefits ARAD                                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Session Store** <span class="src-ref" title="api/bff/session.py :: BFFSessionMiddleware, SessionData">&lt;/&gt;</span> | Starlette `SessionMiddleware` storing claims directly in an unsigned/client cookie (`arad_session`) | `bff/session.py` (`BFFSessionMiddleware` + `itsdangerous.TimestampSigner` `bff.sid` + Redis TTL) | `api/bff/session.py` storing only a signed random `session_id` in `bff.sid` and full session JSON in Redis | Keeps tokens & claims completely off the browser (`D8`), supports server-side `destroy()`, and slides Redis TTL on activity |
-| **Redis Client & Keys** <span class="src-ref" title="api/services/cache/client.py :: get_async_client() & keys.py :: KeyBuilder">&lt;/&gt;</span> | None (no caching or shared session store) | `services/cache/{client,keys}.py` + `bff/redis_client.py` with `Noop` fallbacks | `api/services/cache/{client,keys}.py` + `api/bff/redis_client.py` (`KeyBuilder`, `NoopAsyncClient` where `nx=True` returns `False`) | One shared Redis connection pool for BFF sessions, refresh locks (`3B`), and OpenFGA caching (`Stage 5`); safe to import without Redis running |
-| **BFF Configuration** <span class="src-ref" title="api/core/settings.py :: BFFSettings, get_bff_settings()">&lt;/&gt;</span> | Monolith `Settings` mixed frontend/OIDC/DB together | Separate `BFFSettings` (`SESSION_MAX_AGE`, `OKTA_REDIRECT_URI`, `API_UPSTREAM_URL`) | `BFFSettings` + `get_bff_settings()` in `core/settings.py` | Lets `APP_TYPE=bff` run cleanly in its own pod with dedicated cookie/Okta/upstream settings |
+| Area                                                                                                                                              | Before (Old ARAD)                                                                                   | HOV Reference (`hov-apis`)                                                                       | After (New ARAD)                                                                                                                    | Why This Benefits ARAD                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Session Store** <span class="src-ref" title="api/bff/session.py :: BFFSessionMiddleware, SessionData">&lt;/&gt;</span>                          | Starlette `SessionMiddleware` storing claims directly in an unsigned/client cookie (`arad_session`) | `bff/session.py` (`BFFSessionMiddleware` + `itsdangerous.TimestampSigner` `bff.sid` + Redis TTL) | `api/bff/session.py` storing only a signed random `session_id` in `bff.sid` and full session JSON in Redis                          | Keeps tokens & claims completely off the browser (`D8`), supports server-side `destroy()`, and enforces a fixed 8h session from login (Redis `EXPIRE` keeps Redis in step with cookie `max_age`) |
+| **Redis Client & Keys** <span class="src-ref" title="api/services/cache/client.py :: get_async_client() & keys.py :: KeyBuilder">&lt;/&gt;</span> | None (no caching or shared session store)                                                           | `services/cache/{client,keys}.py` + `bff/redis_client.py` with `Noop` fallbacks                  | `api/services/cache/{client,keys}.py` + `api/bff/redis_client.py` (`KeyBuilder`, `NoopAsyncClient` where `nx=True` returns `False`) | One shared Redis connection pool for BFF sessions, refresh locks (`3B`), and OpenFGA caching (`Stage 5`); safe to import without Redis running                                                   |
+| **BFF Configuration** <span class="src-ref" title="api/core/settings.py :: BFFSettings, get_bff_settings()">&lt;/&gt;</span>                      | Monolith `Settings` mixed frontend/OIDC/DB together                                                 | Separate `BFFSettings` (`SESSION_MAX_AGE`, `OKTA_REDIRECT_URI`, `API_UPSTREAM_URL`)              | `BFFSettings` + `get_bff_settings()` in `core/settings.py`                                                                          | Lets `APP_TYPE=bff` run cleanly in its own pod with dedicated cookie/Okta/upstream settings                                                                                                      |
 
 #### `3A` Verification Results
 - **Dependencies (`api/`):** `uv sync` → resolved `87` packages (`fakeredis==2.41.0`, `lupa==2.8`).
@@ -140,6 +140,9 @@ api/
 - **Stage 3 BFF + Core Suite (`api/`):** `uv run pytest tests/bff/ tests/test_core.py -v` → **`16 passed in 1.96s`**.
 - **Full Regression Suite (`api/`):** `uv run pytest -ra` → **`552 passed, 6 skipped, 1 warning in 59.78s`**.
 
+> [!tip] Interactive Live Monitor (`Stage 3` Tab — Flows `3A` & `3B`) <span class="src-ref" title="ARAD vault/arad-live-monitor/server.py :: dev_login, okta_pkce, monitor_session(), monitor_redis()">&lt;/&gt;</span>
+> In `arad-live-monitor` (`http://127.0.0.1:5175`), run **Flow 3A · Dev Session Lifecycle** (`Ping Stack` → `Users` → `Dev Login` → `/auth/me` → `/v1/inventory` → `Redis` → `Logout`) and **Flow 3B · Okta PKCE S256** while watching live `session_id`, `bff.sid`, and `local:bff:*` Redis keys in the expandable 3-box inspector.
+
 ---
 
 ## Part II — Interactive Prompt & Response Log
@@ -198,7 +201,7 @@ api/
 >
 > | Redis Key | TTL | Exact JSON / Value Format | Purpose |
 > |---|---|---|---|
-> | `arad:<env>:bff:session:<sid>` | `28800s` (`8h`, sliding via `expire`) | **During login:** `{"pkce": {"code_verifier", "state", "flow", "original_uri", "frontend_origin", "redirect_uri"}}`<br>**After login:** `{"user_id", "user": {"sub", "email", "name", "groups"}, "role", "scopes", "pkce": null}` | Stores UI session profile & PKCE state; browser cookie `bff.sid` only holds the HMAC-signed `sid` (`TimestampSigner`, `HttpOnly`, `SameSite=Lax`, **zero tokens**) |
+> | `arad:<env>:bff:session:<sid>` | `28800s` (`8h` fixed from login; `expire` keeps Redis in step with cookie `max_age`) | **During login:** `{"pkce": {"code_verifier", "state", "flow", "original_uri", "frontend_origin", "redirect_uri"}}`<br>**After login:** `{"user_id", "user": {"sub", "email", "name", "groups"}, "role", "scopes", "pkce": null}` | Stores UI session profile & PKCE state; browser cookie `bff.sid` only holds the HMAC-signed `sid` (`TimestampSigner`, `HttpOnly`, `SameSite=Lax`, **zero tokens**) |
 > | `arad:<env>:bff:token:<sid>` | `28800s` if `refresh_token` present, else `max(expires_at - now, 60)` | `{"access_token", "refresh_token", "id_token", "expires_at", "scopes"}` | Keeps Okta JWTs + rotating refresh token isolated on the server (`8h` TTL prevents refresh token eviction when the short access token expires) |
 > | `arad:<env>:bff:token-refresh-lock:<sid>` | `10s` (`SET NX EX 10`) | `<16-byte random lock_value>` | Coordinates concurrent `/v1/*` requests; released atomically via `_RELEASE_LOCK_LUA` so only **one** worker exchanges Okta's single-use refresh token |
 >
@@ -238,3 +241,186 @@ api/
 > 4. **Silent Refresh (`/v1/*` proxy):** <span class="src-ref" title="api/bff/service.py :: get_valid_access_token(), refresh_session_token(), _RELEASE_LOCK_LUA">&lt;/&gt;</span> Within `120s` of expiry (`_REFRESH_SKEW_S`), acquires the Redis `NX` lock, `POST`s `grant_type=refresh_token` to Okta, stores the **rotated** `refresh_token`, and releases the lock via Lua. If Okta returns `400`/`401`, BFF deletes the Redis token record and returns `401` so the user re-authenticates.
 > 5. **Logout (`POST /auth/logout`):** <span class="src-ref" title="api/bff/controller.py :: logout() & api/bff/service.py :: revoke_refresh_token(), build_logout_url()">&lt;/&gt;</span> `POST`s `token_type_hint=refresh_token` to Okta's `revocation_endpoint`, deletes `bff:token:<sid>` & `bff:session:<sid>`, clears `bff.sid`, and returns `end_session_endpoint?id_token_hint=...&post_logout_redirect_uri=...`.
 >
+
+---
+
+## Review
+
+> [!note] Source Review Note
+> Tracking [[B2 Review - Decisions for Vishal (Stages 3–4)]] (`dev-vishal` review by Nawaz) item by item, keeping full analysis, live monitor checks, and verbatim outcomes under each `R<N>` heading.
+
+### `R1` — Refuse to Start the BFF Without Redis (`done`)
+
+#### Turn 1 · Analysis & Monitor Recognition
+> [!quote] Prompt
+> Analyze **R1** (refusing to start BFF without Redis) on `dev-vishal`, explain the failure mode in code and how to recognize it in `arad-live-monitor`, and provide the recommended solution.
+
+> [!abstract]- Response (Full Details)
+> **Triage Status vs `dev-vishal` (`0e05429`):** **Still needed.** Neither the `Settings` validator nor the BFF `lifespan` `PING` check exists yet.
+>
+> **1. Problem Analysis (What Happens in Code Today):**
+> - **Default Off (`core/settings.py:60-61`):** `RedisSettings` defaults to `ENABLED = False` and `URL = ""`.
+> - **Silent Fake Client (`services/cache/client.py:124-127`):** When `not s.ENABLED or not s.URL`, `get_async_client()` returns **`NoopAsyncClient`**: `setex()` returns `True`, `get()` always returns `None`, `ping()` returns `True`.
+> - **Failure Mode:** With misconfigured env, BFF starts cleanly (`GET /health -> 200`), login appears to succeed (`setex -> True`), and `/auth/me` or `/v1/*` gets **`401 Unauthorized`** forever. When Redis is down with `REDIS_ENABLED=true`, BFF boots and accepts traffic before failing on the first login with `500`/`TimeoutError`.
+>
+> **2. How to Recognize It Manually Today:**
+> - **In `arad-live-monitor` (`http://127.0.0.1:5175`):** Header shows **`BFF :8001 ON`** (green) while **`REDIS :6379 OFF`** (red). Without `REDIS_ENABLED=true`, `Dev Login` appears to run while **Live Session, Cookie ID & Redis State** stays at `key_count: 0` (`401` loop).
+> - **In Code / Terminal:** `Settings(APP_TYPE="bff", _env_file=None)` succeeds with `redis.ENABLED=False, redis.URL=''` instead of raising `ValueError`.
+>
+> **3. Recommended Solution:**
+> - **Config Validator + Startup `PING`:** Add `if self.APP_TYPE == "bff" and not (self.redis.ENABLED and self.redis.URL): raise ValueError(...)` to `Settings._check_auth_mode()` (`core/settings.py`), add `ping_redis()` in `bff/redis_client.py` called during BFF `lifespan` in `api/main.py`, and add unit tests in `tests/test_core.py` & `tests/bff/test_controller.py`.
+
+#### Turn 2 · Implementation, Verification & Monitor Check
+> [!quote] Prompt
+> Approve and implement the recommended **R1** solution on `dev-vishal`, update `arad-live-monitor` with an interactive R1 check, verify all tests pass, and show how to check R1 in the monitor.
+
+> [!abstract]- Response (Full Details)
+> **Changes Applied:**
+> 1. `api/core/settings.py` <span class="src-ref" title="api/core/settings.py :: Settings._check_auth_mode()">&lt;/&gt;</span>: refuses `APP_TYPE=bff` unless `REDIS_ENABLED=true` and `REDIS_URL` is non-empty (`ValidationError`).
+> 2. `api/bff/redis_client.py` & `api/main.py` <span class="src-ref" title="api/bff/redis_client.py :: ping_redis() & api/main.py :: lifespan()">&lt;/&gt;</span>: added `ping_redis()` and wired `await ping_redis(cfg.redis)` into BFF `lifespan` so unreachable Redis aborts boot cleanly.
+> 3. `api/tests/test_core.py` & `api/tests/bff/test_controller.py`: added `test_bff_requires_redis_enabled_and_reachable` (covering `ENABLED=False`, blank `URL`, and unreachable `PING`).
+> 4. `arad-live-monitor` (`server.py` + `index.html`): added **`R1: Redis Guard`** button & `0. R1 Redis Guard` step under `Stage 3`.
+>
+> **Gates (`api/`):**
+> - `uv run ruff check .` → **`All checks passed!`**
+> - `uv run ruff format --check .` → **`104 files already formatted`**
+> - `uv run pytest -ra` → **`567 passed, 6 skipped, 1 warning in 54.24s`**
+> - Live negative check: booting `uvicorn main:app --port 8001` with `REDIS_URL=redis://127.0.0.1:6399/0` exited with `Application startup failed` (`Timeout connecting to server`); with `redis://localhost:6379/0`, logged `"BFF: Redis startup PING complete"`.
+>
+> **How to Check in `arad-live-monitor`:** Open `http://127.0.0.1:5175` → **`Stage 3`** → **`R1: Redis Guard`**: confirms `disabled_redis_rejected.passed: true`, `blank_url_rejected.passed: true`, and `live_redis_ping.reachable: true`.
+
+#### Turn 3 · Runtime Check After Stopping Docker
+> [!quote] Prompt
+> Verify why the already-running `:8001` BFF remained online after closing Docker, and confirm restarting BFF with Docker stopped fails startup cleanly.
+
+> [!abstract]- Response (Full Details)
+> 1. **Why old BFF stayed running:** `R1` is a **startup check** (`_check_auth_mode` + `lifespan` `ping_redis`), so an already-booted process stays bound until restarted (while session requests fail with `500 Timeout connecting to server`).
+> 2. **Verified restart with Docker closed:** Stopped `:8001` (`PID 552`) and restarted `uvicorn main:app --port 8001` while Docker/Redis was down → exited immediately with exit code `1` (`RuntimeError: BFF Redis startup PING failed: Timeout connecting to server` · `Application startup failed. Exiting.`).
+
+---
+
+### `R2` — Session Is Fixed at 8 Hours, Not "Sliding" (`done`)
+
+#### Turn 1 · Analysis & Monitor Recognition
+> [!quote] Prompt
+> Restart the live stack, add an interactive **R2** check in `arad-live-monitor` to demonstrate the fixed 8h session vs "sliding TTL" wording mismatch, and propose the best fix.
+
+> [!abstract]- Response (Full Details)
+> **Triage Status vs `dev-vishal` (`0e05429`):** **Still needed** *(comment + vault doc wording only; keep runtime behavior).*
+>
+> **1. Problem Analysis:**
+> - In `api/bff/session.py` <span class="src-ref" title="api/bff/session.py :: BFFSessionMiddleware._persist_session(), _load_session(), _set_cookie()">&lt;/&gt;</span>:
+>   - `_persist_session()` runs `redis.expire(key, 28800)` on unmodified requests (`lines 134–139`), refreshing **Redis** TTL.
+>   - However, `bff.sid` is only signed **once** when modified (`_set_cookie()` at login, `line 149`), and `_load_session()` calls `self._signer.unsign(raw_cookie, max_age=28800)` (`line 107`).
+>   - Because `bff.sid` is never re-signed on read requests, `unsign()` rejects the cookie **8 hours after login** regardless of Redis's refreshed TTL — matching HOV's fixed 8-hour working-day session.
+> - **Documentation mismatch:** `Stage 03` table (`Session Store`) and `Entry 05` inaccurately stated `"slides Redis TTL on activity"` / `"sliding via expire"`.
+>
+> **2. How to Recognize It Manually in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Click **`Stage 3`** → **`R2: Session TTL`**:
+>   - `redis_ttl_seconds`: `28800` (refreshed on `GET /auth/me`)
+>   - `cookie_signature_timestamp_b64`: unchanged (`cookie_resigned_on_activity: false`) → cookie still expires 8h from login.
+>   - *(Also updated `server.py` Redis scanner to `*bff:*` so real `arad:local:bff:session:*` and `arad:local:bff:token:*` keys appear live.)*
+>
+> **3. Recommended Solution:**
+> - Keep HOV's fixed 8h session behavior and update only the comment in `api/bff/session.py` and wording in `Stage 03 - BFF Pod, Redis Session & Okta PKCE.md`.
+
+#### Turn 2 · Code Clarification (`last click` vs `login`)
+> [!quote] Prompt
+> Clarify directly in code terms: does the user's 8-hour session actually run from the last click without edits, or from login?
+
+> [!abstract]- Response (Full Details)
+> - In `api/bff/session.py`, `_persist_session` refreshes Redis (`redis.expire(key, 28800)`) on every request, **but `_set_cookie()` only re-signs `bff.sid` when session data changes (at login)**.
+> - Because `_load_session()` runs `self._signer.unsign(raw_cookie, max_age=28800)`, **`unsign()` rejects `bff.sid` 8 hours after login** (even if the user clicks every minute).
+> - **No — the opposite:** Redis resets 8h from the last click, **but** the browser cookie expires 8 hours from **login** (fixed session from login, not from last click).
+
+#### Turn 3 · Approval & Execution (`R2`)
+> [!quote] Prompt
+> Approve **R2**, apply the comment and vault documentation fixes, and record all review chats under `## Review` grouped by each `R<N>` heading without summarizing away details.
+
+> [!abstract]- Response (Full Details)
+> - Updated `api/bff/session.py` <span class="src-ref" title="api/bff/session.py :: BFFSessionMiddleware._persist_session()">&lt;/&gt;</span> (`line 136`) with `# Fixed 8h session (cookie max_age runs from login); expire keeps Redis in step.`
+> - Updated `Stage 03 - BFF Pod, Redis Session & Okta PKCE.md` (`Session Store` table row & `Entry 05`) to reflect fixed 8h session from login + Redis `EXPIRE` keeping Redis in step.
+> - Verified `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), and `uv run pytest tests/bff/ -q` (**`19 passed`**).
+
+### `R3` — Session ID Is Not Renewed at Login (Session Fixation) (`done`)
+
+#### Turn 1 · 4-Part Analysis & Live Monitor Probe
+> [!quote] Prompt
+> Analyze **R3** (`Session ID is not renewed at login`) across all 4 required dimensions against `dev-vishal` and `hov-apis`, add a live check in `arad-live-monitor`, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - **Ghost session preservation (`api/bff/session.py`):** `_load_session()` (`lines 100–122`) verifies the `TimestampSigner` signature on `bff.sid`, reads `redis.get(_sess_key(session_id))`, and on a cache miss returns `return session_id, SessionData()` (`line 116`) — reusing the same `session_id` even if its Redis key was deleted on `POST /auth/logout` or never existed.
+> - **No rotation at login (`api/bff/controller.py`):** `/auth/login` saves `pkce` under the pre-login `session_id`; `/auth/callback` (`lines 133–238`) stores tokens (`service.store_token(session_id, ...)`) and user claims (`session.update({...})`) under that **same** pre-login `session_id`; `/auth/dev-login` (`lines 288–324`) does the same.
+>
+> **2. Required 4-Part Analysis:**
+> 1. **Cookie planting likelihood in ARAD's deployment:** `_set_cookie()` (`api/bff/session.py` `lines 153–164`) sets no `domain=` parameter (`bff.sid` is host-only: `HttpOnly; Max-Age=28800; Path=/; SameSite=lax`, plus `Secure` outside `dev`/`development`/`local`) and signs cookies with `SESSION_SECRET`. Sibling subdomains cannot read or plant `bff.sid`; remaining risk is same-origin XSS, shared-kiosk pre-login cookie replay, or future wildcard-domain misconfiguration.
+> 2. **Rotation mechanics:** Rotate on initial login (new `secrets.token_urlsafe(32)`, delete old `session`, `token`, and `token-refresh-lock` keys, set `request.state.session_id = new_id`) and reject ghost cookies in `_load_session()` when `not raw`.
+> 3. **Effect on Stage 3B refresh lock & Stage 3C logout:** Initial login has no active refresh tokens or concurrent `/v1/*` requests, so rotation is safe. However, rotating during silent `prompt=none` `scope_topup` (`session.get("user_id")` already set) would race concurrent `get_valid_access_token()` locks (`api/bff/service.py` `lines 351–385`, with Okta `refresh_token_rotation = "ROTATE"` in `infra/terraform/okta/arad_portal.tf`), break peer polling, and cause concurrent tab `/auth/logout` calls (`controller.py` `lines 257–274`) to miss `refresh_token` revocation. Rotation must therefore skip `scope_topup`.
+> 4. **`hov-apis` comparison & upstream escalation:** `hov-apis` (`src/backend/bff/controller.py` and `session.py`) has the exact same behavior (preserves `session_id` on Redis miss and reuses pre-login `session_id` on callback). Yes — raise this OWASP A07 finding with the HOV team.
+>
+> **3. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r3_session_fixation` probe to `arad-live-monitor/server.py` and **`R3: Session Fixation`** button + **`0c. R3 Fixation`** flow step in `index.html`.
+> - Live probe output before fix (`:8001`): `pre_login_session_id == post_login_session_id`, `"session_id_rotated": false`, `"fixation_reproduced": true`, `"set_cookie_header": "bff.sid=<signed-bff.sid>; HttpOnly; Max-Age=28800; Path=/; SameSite=lax"`, `"verdict": "NOT ROTATED: _load_session & login/callback reuse pre-login session_id"`.
+>
+> **4. Single Best Recommended Solution:**
+> - Rotate `session_id` on initial authentication (`callback` when `not session.get("user_id")`, plus `dev_login`) and reject ghost cookies in `_load_session()` when `not raw`, while keeping `session_id` stable on silent `scope_topup`; record the 4-part decision in `B2 Review` and raise upstream with HOV.
+
+#### Turn 2 · Session ID Lifecycle Clarification
+> [!quote] Prompt
+> Give a minimal one-line explanation of when `session_id` is preserved, renewed, changed (rotated), or dropped.
+
+> [!abstract]- Response (Full Details)
+> - **Preserved:** Kept as-is on all normal authenticated requests (`/auth/me`, `/v1/*`), and (with R3 fix) during mid-session `scope_topup` (`user_id` already set) so concurrent Stage 3B refresh locks and active tabs do not break.
+> - **Renewed:** Now, Redis TTL is refreshed to `8h` (`redis.expire`) under the **same** `session_id` on activity (cookie signature stays fixed from login); with the R3 fix, a **new** `session_id` is also generated whenever a signed cookie has no Redis entry (`not raw`).
+> - **Changed (rotated):** Now, **never** rotated at login; with the R3 fix, rotated to a fresh `secrets.token_urlsafe(32)` on initial `/auth/callback` (`not session.get("user_id")`) and `/auth/dev-login`, deleting the old `session`, `token`, and `token_lock` Redis keys.
+> - **Dropped:** Deleted on `POST /auth/logout` (`session.destroy()` + `delete_token()` + cleared `bff.sid` cookie) or rejected on missing/tampered/`>8h`-expired `bff.sid` signature (`TimestampSigner.unsign` failure).
+
+#### Turn 3 · Approval, Implementation & Verification (`R3`)
+> [!quote] Prompt
+> Approve **R3** Turn 2: implement the session rotation fix, add tests, verify in `arad-live-monitor`, and record the decision in `B2 Review` and `Stage 03`.
+
+> [!abstract]- Response (Full Details)
+> - **Code Changes (`dev-vishal`):**
+>   - `api/bff/session.py` <span class="src-ref" title="api/bff/session.py :: _load_session(), rotate_session_id()">&lt;/&gt;</span>: `_load_session()` now returns `secrets.token_urlsafe(32), SessionData()` when `not raw`; added `rotate_session_id(request)` to issue a new ID, delete `_sess_key(old_id)`, update `request.state.session_id`, and mark modified.
+>   - `api/bff/service.py` <span class="src-ref" title="api/bff/service.py :: delete_token()">&lt;/&gt;</span>: `delete_token(session_id)` now deletes both `_token_key(session_id)` and `_token_refresh_lock_key(session_id)`.
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: _rotate_session(), callback(), dev_login()">&lt;/&gt;</span>: added `_rotate_session(request)` and called it in `callback()` (`if not session.get("user_id"):`, skipping `scope_topup`) and `dev_login()`.
+> - **Tests Added:**
+>   - `api/tests/bff/test_session_and_cache.py`: `test_bff_session_middleware_rotates_missing_redis_cookie`.
+>   - `api/tests/bff/test_controller.py`: `test_bff_callback_rotates_session_on_initial_login_and_preserves_on_scope_topup`.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/bff/ -q` (**`21 passed`**), and full `uv run pytest -ra -q` (**`569 passed, 6 skipped`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted BFF (`:8001`) and ran `R3: Session Fixation` -> `"session_id_rotated": true`, `"fixation_reproduced": false`, `"redis_keys_under_pre_sid": []`, `"redis_keys_under_post_sid": ["arad:local:bff:session:...", "arad:local:bff:token:..."]`, `"verdict": "ROTATED: new session_id issued on login"`.
+> - **Vault Records:** Recorded the 4-part analysis decision & fixed status in `ARAD vault/ARAD Review/B2 Review - Decisions for Vishal (Stages 3–4).md` and logged `### R3` under `## Review` in `Stage 03`.
+
+### `R4` — Scope Names: Use the Okta Terraform Format (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R4** (`Scope names: use the Okta Terraform format`): analyze the drift between Terraform, BFF, and API, add a live monitor check, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` vs. Terraform):**
+> - **Terraform (`infra/terraform/okta/locals.tf` `lines 66–79`):** defines **11** ARAD scopes (`arad.inventory:read`, `arad.inventory:write`, `arad.scanning:read`, `arad.scanning:write`, `arad.governance:read`, `arad.governance:write`, `arad.governance:admin`, `arad.cost:read`, `arad.cost:write`, `arad.portfolio:read`, `arad.audit:read`) plus `"groups"`, missing 5 scopes (`arad.inventory:admin`, `arad.scanning:admin`, `arad.cost:admin`, `arad.notifications:read`, `arad.notifications:write`).
+> - **BFF (`api/bff/service.py` `lines 35–60, 105–114`):** duplicates **16 unprefixed** scopes (`_BASE_SCOPES`, `_WRITE_SCOPES`, `_ADMIN_SCOPES`).
+> - **API (`api/services/auth/scope_validator.py` `lines 16–35` + 5 domain controllers):** `CORE_SCOPE_CATALOG` and all `require_scope([...])` calls also use the **16 unprefixed** names.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r4_scope_drift` probe to `arad-live-monitor/server.py` and **`R4: Scope Drift`** button + **`0d. R4 Scopes`** step in `index.html`.
+> - Live probe output before fix: `"aligned": false`, `"terraform_locals_tf_count": 11`, `"api_core_scope_catalog_count": 16`, `"bff_scopes_count": 16`, `"missing_in_terraform_locals_tf": ["arad.cost:admin", "arad.inventory:admin", "arad.notifications:read", "arad.notifications:write", "arad.scanning:admin"]`, `"verdict": "DRIFT DETECTED: Terraform uses arad.* (11 scopes) while BFF/API use unprefixed (16 scopes)"`.
+>
+> **3. Single Best Recommended Solution:**
+> - Add the 5 missing `arad.*` scopes to `infra/terraform/okta/locals.tf`; centralize `BASE_ARAD_SCOPES`, `WRITE_ARAD_SCOPES`, `ADMIN_ARAD_SCOPES`, and `CORE_SCOPE_CATALOG` in `api/services/auth/scope_validator.py` and import them in `api/bff/service.py`; update all `require_scope(...)` calls, `openapi.snapshot.json`, tests, and `ARAD Control Plane API Inventory & Okta Scopes Plan.md`; add a Terraform-vs-Python anti-drift test.
+
+#### Turn 2 · Approval, Implementation & Verification (`R4`)
+> [!quote] Prompt
+> Approve **R4** Turn 2: align Terraform, BFF, API, OpenAPI snapshot, and vault notes, add the anti-drift test, and verify in `arad-live-monitor`.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Infra Changes (`dev-vishal`):**
+>   - `infra/terraform/okta/locals.tf` <span class="src-ref" title="infra/terraform/okta/locals.tf :: local.scopes">&lt;/&gt;</span>: added `arad.inventory:admin`, `arad.scanning:admin`, `arad.cost:admin`, `arad.notifications:read`, `arad.notifications:write` (`16` ARAD scopes total; coordinate `terraform apply` with Nawaz).
+>   - `api/services/auth/scope_validator.py` <span class="src-ref" title="services/auth/scope_validator.py :: BASE_ARAD_SCOPES, WRITE_ARAD_SCOPES, ADMIN_ARAD_SCOPES, CORE_SCOPE_CATALOG">&lt;/&gt;</span>: centralized all 16 `arad.*` scopes in `BASE_ARAD_SCOPES`, `WRITE_ARAD_SCOPES`, `ADMIN_ARAD_SCOPES`, and `CORE_SCOPE_CATALOG`.
+>   - `api/bff/service.py` <span class="src-ref" title="api/bff/service.py :: _BASE_SCOPES, _WRITE_SCOPES, _ADMIN_SCOPES, scopes_for_role()">&lt;/&gt;</span>: imports the shared scope tuples from `scope_validator` and uses `"arad.audit:read"`.
+>   - Updated `require_scope([...])` across all 5 controllers (`inventory`, `scanning`, `governance`, `cost`, `portfolio`), refreshed `api/tests/openapi.snapshot.json`, updated 4 test files, and added `test_terraform_locals_matches_core_scope_catalog` in `api/tests/shared/test_scope_validator.py`.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`570 passed, 6 skipped`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000`, `:8001`, and `:5175` and ran `R4: Scope Drift` -> `"aligned": true`, `"terraform_locals_tf_count": 16`, `"api_core_scope_catalog_count": 16`, `"bff_scopes_count": 16`, `"missing_in_terraform_locals_tf": []`, `"unprefixed_in_api_catalog": []`, `"unprefixed_in_bff_service": []`, `"verdict": "ALIGNED: all 16 arad.* scopes match across Terraform, BFF, and API"`.
+> - **Vault Records:** Updated `ARAD Control Plane API Inventory & Okta Scopes Plan.md` to `arad.*`, marked `R4` done in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### R4` under `## Review` in `Stage 03`.

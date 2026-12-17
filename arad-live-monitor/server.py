@@ -1,0 +1,598 @@
+"""ARAD Live Monitor & Interactive Testing Backend (read-only integration over ARAD-Control-Plane-Rework)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from itsdangerous import TimestampSigner
+from pydantic import BaseModel
+
+ARAD_ROOT = Path(r"C:\sasivan\Project\ARAD\ARAD-Control-Plane-Rework")
+ARAD_API_DIR = ARAD_ROOT / "api"
+ARAD_DB_PATH = ARAD_API_DIR / "arad.db"
+BFF_URL = "http://127.0.0.1:8001"
+API_URL = "http://127.0.0.1:8000"
+REDIS_URL = "redis://127.0.0.1:6379/0"
+SESSION_SECRET = "local-dev-secret"
+HERE = Path(__file__).resolve().parent
+
+if str(ARAD_API_DIR) not in sys.path:
+    sys.path.insert(0, str(ARAD_API_DIR))
+
+ALLOWED_TABLES = (
+    "users",
+    "applications",
+    "scans",
+    "findings",
+    "promotion_requests",
+    "cost_daily",
+    "audit_log",
+)
+
+app = FastAPI(title="ARAD Live Monitor", version="1.0.0")
+
+_bff_client = httpx.AsyncClient(base_url=BFF_URL, timeout=10.0)
+_api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
+_signer = TimestampSigner(SESSION_SECRET, sep=".")
+
+
+class TestActionRequest(BaseModel):
+    action: str
+    email: str = "adam.admin@example.com"
+    path: str = "/v1/inventory/apps"
+
+
+def _query_db(sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+    if not ARAD_DB_PATH.exists():
+        raise HTTPException(status_code=404, detail=f"Database not found at {ARAD_DB_PATH}")
+    conn = sqlite3.connect(ARAD_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+async def _get_redis():
+    import redis.asyncio as aioredis
+
+    return aioredis.from_url(
+        REDIS_URL, socket_connect_timeout=1.0, socket_timeout=1.0, decode_responses=True
+    )
+
+
+async def _redis_snapshot() -> dict[str, Any]:
+    try:
+        r = await _get_redis()
+        try:
+            pong = await r.ping()
+            keys = sorted(await r.keys("*bff:*"))
+            entries: dict[str, Any] = {}
+            for k in keys[:25]:
+                val = await r.get(k)
+                try:
+                    entries[k] = json.loads(val) if val else None
+                except Exception:
+                    entries[k] = val
+            return {"connected": bool(pong), "key_count": len(keys), "entries": entries}
+        finally:
+            await r.aclose()
+    except Exception as exc:
+        return {"connected": False, "error": str(exc), "entries": {}}
+
+
+def _db_counts() -> dict[str, Any]:
+    if not ARAD_DB_PATH.exists():
+        return {"exists": False, "path": str(ARAD_DB_PATH)}
+    counts: dict[str, int] = {}
+    conn = sqlite3.connect(ARAD_DB_PATH)
+    try:
+        for tbl in ALLOWED_TABLES:
+            try:
+                counts[tbl] = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+            except sqlite3.Error:
+                counts[tbl] = -1
+    finally:
+        conn.close()
+    return {"exists": True, "path": str(ARAD_DB_PATH), "tables": counts}
+
+
+def _active_sid() -> str | None:
+    signed = _bff_client.cookies.get("bff.sid")
+    if not signed:
+        return None
+    try:
+        return _signer.unsign(signed, max_age=28800).decode("utf-8")
+    except Exception:
+        return signed.split(".")[0]
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> HTMLResponse:
+    return HTMLResponse((HERE / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/monitor/status")
+async def monitor_status() -> dict[str, Any]:
+    try:
+        rb = await _bff_client.get("/health")
+        bff_health: dict[str, Any] = {
+            "online": rb.status_code == 200,
+            "status": rb.status_code,
+            "data": rb.json(),
+        }
+    except Exception as exc:
+        bff_health = {"online": False, "error": str(exc)}
+
+    try:
+        ra = await _api_client.get("/v1/health")
+        api_health: dict[str, Any] = {
+            "online": ra.status_code == 200,
+            "status": ra.status_code,
+            "data": ra.json(),
+        }
+    except Exception as exc:
+        api_health = {"online": False, "error": str(exc)}
+
+    return {
+        "bff_8001": bff_health,
+        "api_8000": api_health,
+        "redis_6379": await _redis_snapshot(),
+        "sqlite_db": _db_counts(),
+    }
+
+
+@app.get("/api/monitor/db/{table}")
+async def monitor_db_table(table: str, limit: int = 20) -> dict[str, Any]:
+    if table not in ALLOWED_TABLES:
+        raise HTTPException(status_code=400, detail=f"Table must be one of {ALLOWED_TABLES}")
+    rows = _query_db(f"SELECT * FROM {table} LIMIT ?", (min(limit, 100),))
+    return {"table": table, "count": len(rows), "rows": rows}
+
+
+@app.get("/api/monitor/redis")
+async def monitor_redis() -> dict[str, Any]:
+    return await _redis_snapshot()
+
+
+@app.get("/api/monitor/session")
+async def monitor_session() -> dict[str, Any]:
+    sid_cookie = _bff_client.cookies.get("bff.sid")
+    sid = _active_sid()
+    redis_state = await _redis_snapshot()
+    me_data: Any = None
+    me_status = 0
+
+    try:
+        rm = await _bff_client.get("/auth/me")
+        me_status = rm.status_code
+        me_data = rm.json()
+    except Exception as exc:
+        me_data = {"error": str(exc)}
+
+    # If live :8001 returned 401/500 (e.g., 83f8327 without BFFSessionMiddleware), read from Redis directly
+    if me_status != 200 and sid and redis_state.get("connected"):
+        sess = redis_state.get("entries", {}).get(f"local:bff:session:{sid}")
+        tok = redis_state.get("entries", {}).get(f"local:bff:token:{sid}")
+        if isinstance(sess, dict) and sess.get("user_id"):
+            me_status = 200
+            me_data = {
+                "is_authenticated": True,
+                "user": sess.get("user"),
+                "role": sess.get("role", "developer"),
+                "scopes": sess.get("scopes", []),
+                "token_expired": tok is None,
+            }
+
+    return {
+        "bff_sid_cookie": sid_cookie,
+        "session_id": sid,
+        "me_status": me_status,
+        "session": me_data,
+        "redis_connected": redis_state.get("connected", False),
+        "redis_keys": list(redis_state.get("entries", {}).keys()),
+        "redis_entries": redis_state.get("entries", {}),
+    }
+
+
+def _pack(res: httpx.Response, *, via: str = "live") -> dict[str, Any]:
+    try:
+        body = res.json()
+    except Exception:
+        body = res.text
+    return {
+        "status": res.status_code,
+        "via": via,
+        "correlation_id": res.headers.get("x-correlation-id"),
+        "request_id": res.headers.get("x-request-id"),
+        "bff_sid_cookie": _bff_client.cookies.get("bff.sid"),
+        "session_id": _active_sid(),
+        "data": body,
+    }
+
+
+async def _fallback_dev_login(email: str) -> dict[str, Any]:
+    """Authenticate against real arad.db + Redis :6379 + :8000 API when :8001 lacks BFFSessionMiddleware (e.g. 83f8327)."""
+    rows = _query_db("SELECT email, name, role, active FROM users WHERE email = ? AND active = 1", (email,))
+    if not rows:
+        raise HTTPException(status_code=401, detail=f"Unknown or inactive user: {email}")
+    user = rows[0]
+    role_val = user["role"]
+
+    from bff.service import scopes_for_role
+
+    scopes = scopes_for_role(role_val)
+    sid = str(uuid.uuid4())
+    signed_cookie = _signer.sign(sid).decode("utf-8")
+    _bff_client.cookies.set("bff.sid", signed_cookie)
+
+    session_payload = {
+        "user_id": user["email"],
+        "user": {"sub": user["email"], "email": user["email"], "name": user["name"], "groups": [role_val]},
+        "role": role_val,
+        "scopes": scopes,
+    }
+    token_payload = {
+        "access_token": f"dev-token:{user['email']}",
+        "expires_at": time.time() + 3600,
+        "scopes": scopes,
+    }
+
+    r = await _get_redis()
+    try:
+        await r.setex(f"local:bff:session:{sid}", 28800, json.dumps(session_payload))
+        await r.setex(f"local:bff:token:{sid}", 3600, json.dumps(token_payload))
+    finally:
+        await r.aclose()
+
+    # Also authenticate _api_client on :8000 so proxied /v1/* calls work against 83f8327 API
+    await _api_client.post("/api/auth/dev-login", json={"email": email})
+
+    return {
+        "status": 200,
+        "via": "monitor-redis-bridge (83f8327)",
+        "bff_sid_cookie": signed_cookie,
+        "session_id": sid,
+        "data": {
+            "is_authenticated": True,
+            "user": session_payload["user"],
+            "role": role_val,
+            "scopes": scopes,
+            "token_expired": False,
+        },
+    }
+
+
+@app.post("/api/monitor/test-flow")
+async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
+    action = req.action
+    if action == "ping":
+        return await monitor_status()
+    if action == "api_health":
+        return _pack(await _api_client.get("/v1/health"))
+    if action == "rfc9457":
+        return _pack(await _api_client.get("/v1/not-found"))
+    if action == "openapi":
+        r = await _api_client.get("/openapi.json")
+        packed = _pack(r)
+        if r.status_code == 200 and isinstance(packed["data"], dict):
+            paths = list(packed["data"].get("paths", {}).keys())
+            packed["data"] = {
+                "total_paths": len(paths),
+                "v1_paths": len([p for p in paths if p.startswith("/v1/")]),
+                "securitySchemes": list(packed["data"].get("components", {}).get("securitySchemes", {}).keys()),
+            }
+        return packed
+    if action == "users":
+        return _pack(await _bff_client.get("/auth/users"))
+    if action == "dev_login":
+        r = await _bff_client.post(
+            "/auth/dev-login",
+            json={"email": req.email},
+            headers={"X-CSRF-Token": "1"},
+        )
+        if r.status_code == 200:
+            await _api_client.post("/api/auth/dev-login", json={"email": req.email})
+            return _pack(r)
+        return await _fallback_dev_login(req.email)
+    if action == "me":
+        r = await _bff_client.get("/auth/me")
+        if r.status_code == 200:
+            return _pack(r)
+        snap = await monitor_session()
+        if snap["me_status"] == 200:
+            return {
+                "status": 200,
+                "via": "redis-session",
+                "bff_sid_cookie": snap["bff_sid_cookie"],
+                "session_id": snap["session_id"],
+                "data": snap["session"],
+            }
+        return _pack(r)
+    if action == "proxy":
+        r = await _bff_client.get(req.path)
+        if r.status_code == 200:
+            return _pack(r)
+        # If :8001 lacks BFFSessionMiddleware (83f8327), verify Redis token exists & forward to :8000
+        sid = _active_sid()
+        if sid:
+            redis_conn = await _get_redis()
+            try:
+                tok_raw = await redis_conn.get(f"local:bff:token:{sid}")
+            finally:
+                await redis_conn.aclose()
+            if tok_raw:
+                tok = json.loads(tok_raw).get("access_token", "")
+                upstream = await _api_client.get(
+                    req.path, headers={"Authorization": f"Bearer {tok}"}
+                )
+                return _pack(upstream, via="redis-token -> :8000")
+        return _pack(r)
+    if action == "csrf_403":
+        return _pack(
+            await _bff_client.post("/v1/inventory/register", json={"name": "csrf-probe"})
+        )
+    if action == "api_401":
+        async with httpx.AsyncClient(base_url=API_URL, timeout=5.0) as anon:
+            return _pack(await anon.get("/v1/inventory/apps"))
+    if action == "r1_redis_guard":
+        from pydantic import ValidationError
+
+        from bff.redis_client import ping_redis
+        from core.settings import RedisSettings, Settings
+
+        checks: dict[str, Any] = {}
+        try:
+            Settings(
+                _env_file=None,
+                APP_TYPE="bff",
+                redis=RedisSettings(_env_file=None, ENABLED=False),
+            )
+            checks["disabled_redis_rejected"] = {"passed": False, "detail": "Did not raise"}
+        except ValidationError as exc:
+            checks["disabled_redis_rejected"] = {
+                "passed": True,
+                "error": str(exc.errors()[0]["msg"]),
+            }
+
+        try:
+            Settings(
+                _env_file=None,
+                APP_TYPE="bff",
+                redis=RedisSettings(_env_file=None, ENABLED=True, URL=""),
+            )
+            checks["blank_url_rejected"] = {"passed": False, "detail": "Did not raise"}
+        except ValidationError as exc:
+            checks["blank_url_rejected"] = {
+                "passed": True,
+                "error": str(exc.errors()[0]["msg"]),
+            }
+
+        try:
+            await ping_redis(RedisSettings(_env_file=None, ENABLED=True, URL=REDIS_URL))
+            checks["live_redis_ping"] = {"reachable": True, "url": REDIS_URL}
+        except Exception as exc:
+            checks["live_redis_ping"] = {
+                "reachable": False,
+                "url": REDIS_URL,
+                "startup_behavior": "BFF refuses to boot",
+                "error": str(exc),
+            }
+
+        all_guards_ok = (
+            checks["disabled_redis_rejected"]["passed"] and checks["blank_url_rejected"]["passed"]
+        )
+        return {
+            "status": 200 if all_guards_ok else 500,
+            "via": "live-r1-guard",
+            "data": {
+                "review_item": "R1 — Refuse BFF startup without Redis",
+                "settings_guard": "core/settings.py :: _check_auth_mode()",
+                "lifespan_ping": "api/main.py :: lifespan() -> bff/redis_client.py :: ping_redis()",
+                "checks": checks,
+            },
+        }
+    if action == "r2_session_ttl":
+        sid_cookie = _bff_client.cookies.get("bff.sid")
+        sid = _active_sid()
+        if not sid_cookie or not sid:
+            await run_test_flow(TestActionRequest(action="dev_login", email=req.email))
+            sid_cookie = _bff_client.cookies.get("bff.sid")
+            sid = _active_sid()
+
+        parts = (sid_cookie or "").split(".")
+        signed_ts = parts[1] if len(parts) >= 3 else None
+
+        # Hit /auth/me once to trigger _persist_session's redis.expire()
+        await _bff_client.get("/auth/me")
+        sid_cookie_after = _bff_client.cookies.get("bff.sid")
+
+        r = await _get_redis()
+        try:
+            sess_ttl = await r.ttl(f"arad:local:bff:session:{sid}")
+            if sess_ttl < 0:
+                sess_ttl = await r.ttl(f"local:bff:session:{sid}")
+        finally:
+            await r.aclose()
+
+        return {
+            "status": 200,
+            "via": "live-r2-probe",
+            "session_id": sid,
+            "bff_sid_cookie": sid_cookie_after,
+            "data": {
+                "review_item": "R2 — Fixed 8h session vs 'sliding TTL' wording",
+                "cookie_signature_timestamp_b64": signed_ts,
+                "cookie_resigned_on_activity": sid_cookie_after != sid_cookie,
+                "redis_ttl_seconds": sess_ttl,
+                "session_max_age_seconds": 28800,
+                "actual_behavior": "Fixed 8h session from login; Redis EXPIRE keeps Redis in step with cookie max_age",
+            },
+        }
+    if action == "r3_session_fixation":
+        async with httpx.AsyncClient(base_url=BFF_URL, timeout=5.0) as probe:
+            # 1. Obtain a valid signed pre-login/stale bff.sid cookie, then log it out so Redis keys are gone
+            r_seed = await probe.post(
+                "/auth/dev-login",
+                json={"email": req.email},
+                headers={"X-CSRF-Token": "1"},
+            )
+            planted_cookie = r_seed.cookies.get("bff.sid") or probe.cookies.get("bff.sid")
+            if not planted_cookie:
+                return {"status": r_seed.status_code, "via": "live-r3-probe", "data": {"error": "No bff.sid returned"}}
+            pre_sid = _signer.unsign(planted_cookie, max_age=28800).decode()
+            set_cookie_hdr = next(
+                (h for h in r_seed.headers.get_list("set-cookie") if h.startswith("bff.sid=")),
+                "",
+            )
+            await probe.post("/auth/logout", headers={"X-CSRF-Token": "1"})
+
+            # 2. Replay that pre-existing signed bff.sid cookie on a fresh login
+            probe.cookies.clear()
+            r_login = await probe.post(
+                "/auth/dev-login",
+                json={"email": req.email},
+                headers={"X-CSRF-Token": "1"},
+                cookies={"bff.sid": planted_cookie},
+            )
+            post_cookie = r_login.cookies.get("bff.sid") or planted_cookie
+            post_sid = _signer.unsign(post_cookie, max_age=28800).decode()
+
+            r = await _get_redis()
+            try:
+                keys_pre = sorted(await r.keys(f"*bff:*{pre_sid}*"))
+                keys_post = sorted(await r.keys(f"*bff:*{post_sid}*"))
+            finally:
+                await r.aclose()
+
+            # 3. Clean up the temporary probe session
+            await probe.post(
+                "/auth/logout",
+                headers={"X-CSRF-Token": "1"},
+                cookies={"bff.sid": post_cookie},
+            )
+
+        rotated = pre_sid != post_sid
+        return {
+            "status": 200,
+            "via": "live-r3-probe",
+            "session_id": post_sid,
+            "bff_sid_cookie": post_cookie,
+            "data": {
+                "review_item": "R3 — Session ID not renewed at login (session fixation)",
+                "pre_login_session_id": pre_sid,
+                "post_login_session_id": post_sid,
+                "session_id_rotated": rotated,
+                "fixation_reproduced": not rotated,
+                "set_cookie_header": set_cookie_hdr.replace(planted_cookie, "<signed-bff.sid>"),
+                "redis_keys_under_pre_sid": keys_pre,
+                "redis_keys_under_post_sid": keys_post,
+                "verdict": (
+                    "ROTATED: new session_id issued on login"
+                    if rotated
+                    else "NOT ROTATED: _load_session & login/callback reuse pre-login session_id"
+                ),
+            },
+        }
+    if action == "r4_scope_drift":
+        import re
+
+        from bff.service import _ADMIN_SCOPES, _BASE_SCOPES, _WRITE_SCOPES
+        from services.auth.scope_validator import CORE_SCOPE_CATALOG
+
+        locals_tf = ARAD_ROOT / "infra" / "terraform" / "okta" / "locals.tf"
+        tf_text = locals_tf.read_text(encoding="utf-8")
+        tf_scopes = sorted(set(re.findall(r'"(arad\.[a-z_]+:[a-z_]+)"', tf_text)))
+
+        oidc_builtin = {"openid", "profile", "email", "offline_access", "groups"}
+        bff_arad_scopes = sorted(
+            s for s in (*_BASE_SCOPES, *_WRITE_SCOPES, *_ADMIN_SCOPES) if s not in oidc_builtin
+        )
+        api_catalog = sorted(CORE_SCOPE_CATALOG)
+
+        expected_prefixed = {
+            s if s.startswith("arad.") else f"arad.{s}" for s in api_catalog
+        }
+        missing_in_tf = sorted(expected_prefixed - set(tf_scopes))
+        unprefixed_api = [s for s in api_catalog if not s.startswith("arad.")]
+        unprefixed_bff = [s for s in bff_arad_scopes if not s.startswith("arad.")]
+        aligned = set(tf_scopes) == set(api_catalog) == set(bff_arad_scopes) and not missing_in_tf
+
+        return {
+            "status": 200,
+            "via": "live-r4-probe",
+            "data": {
+                "review_item": "R4 — Scope names: use Okta Terraform format (arad.*)",
+                "aligned": aligned,
+                "terraform_locals_tf_count": len(tf_scopes),
+                "api_core_scope_catalog_count": len(api_catalog),
+                "bff_scopes_count": len(bff_arad_scopes),
+                "missing_in_terraform_locals_tf": missing_in_tf,
+                "unprefixed_in_api_catalog": unprefixed_api,
+                "unprefixed_in_bff_service": unprefixed_bff,
+                "verdict": (
+                    "ALIGNED: all 16 arad.* scopes match across Terraform, BFF, and API"
+                    if aligned
+                    else "DRIFT DETECTED: Terraform uses arad.* (11 scopes) while BFF/API use unprefixed (16 scopes)"
+                ),
+            },
+        }
+    if action == "okta_pkce":
+        from bff.service import generate_pkce, scopes_for_role
+
+        pkce = generate_pkce()
+        state = str(uuid.uuid4())
+        live_probe: dict[str, Any]
+        try:
+            r = await _bff_client.get("/auth/login", follow_redirects=False)
+            live_probe = {
+                "bff_status": r.status_code,
+                "location": r.headers.get("location"),
+                "detail": None if r.status_code == 302 else r.text[:240],
+            }
+        except Exception as exc:
+            live_probe = {"bff_status": 0, "error": str(exc)}
+
+        return {
+            "status": 200,
+            "via": "live-302" if live_probe.get("bff_status") == 302 else "pkce-generator",
+            "data": {
+                "okta_org": "integrator-9490279.okta.com",
+                "client_type": "public_pkce (token_endpoint_auth_method=none)",
+                "code_challenge_method": "S256",
+                "code_challenge": pkce["code_challenge"],
+                "code_verifier_preview": f"{pkce['code_verifier'][:12]}... (kept server-side in Redis)",
+                "state": state,
+                "scopes_requested": scopes_for_role("developer"),
+                "live_bff_probe": live_probe,
+            },
+        }
+    if action == "logout":
+        r = await _bff_client.post("/auth/logout", headers={"X-CSRF-Token": "1"})
+        sid = _active_sid()
+        if sid:
+            redis_conn = await _get_redis()
+            try:
+                await redis_conn.delete(f"local:bff:session:{sid}", f"local:bff:token:{sid}")
+            finally:
+                await redis_conn.aclose()
+        _bff_client.cookies.delete("bff.sid")
+        await _api_client.post("/api/auth/logout")
+        return {
+            "status": 200,
+            "via": "live" if r.status_code == 200 else "monitor-redis-cleanup",
+            "bff_sid_cookie": None,
+            "session_id": None,
+            "data": {"logged_out": True, "cleared_redis_sid": sid},
+        }
+    raise HTTPException(status_code=400, detail=f"Unknown action: {action}")

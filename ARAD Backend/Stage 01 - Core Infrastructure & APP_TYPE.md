@@ -206,6 +206,9 @@ Implemented `api/main.py` and `api/tests/test_core.py` to complete the `core/` f
 - **New Core Suite (`api/tests/test_core.py`):** `uv run pytest tests/test_core.py -v` → **`6 passed in 0.45s`**.
 - **Full Regression Suite (`api/`):** `uv run pytest -ra` → **`542 passed, 6 skipped, 1 warning in 56.10s`** (exact same `6` intentionally public routes skipped in `tests/test_contract.py:76`).
 
+> [!tip] Interactive Live Monitor (`Stage 1` Tab) <span class="src-ref" title="ARAD vault/arad-live-monitor/server.py :: api_health, rfc9457">&lt;/&gt;</span>
+> Start `arad-live-monitor` on `http://127.0.0.1:5175` (see [[ARAD Commands & Local Runbook]]) and run the **`Stage 1`** tab to test live `:8000/v1/health` (`200`) and RFC 9457 `application/problem+json` `404` responses with `correlation_id`.
+
 ---
 
 ## Part II — Interactive Prompt & Response Log

@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARAD Live Monitor — Interactive System Architecture</title>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --font-body:'Outfit',sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+  --c-client:#38bdf8;
+  --c-okta:#2aa3e8;
+  --c-bff:#8b5cf6;
+  --c-core:#10b981;
+  --c-support:#f59e0b;
+  --c-authz:#fbbf24;
+  --c-redis:#dc2626;
+}
+[data-theme="dark"]{
+  --bg:#0a0d14;
+  --bg-grid:rgba(148,163,184,0.055);
+  --surface-solid:#131823;
+  --surface-2:#1a2130;
+  --border:rgba(148,163,184,0.16);
+  --border-soft:rgba(148,163,184,0.09);
+  --text:#e8ecf4;
+  --text-2:#9aa3b5;
+  --text-3:#64748b;
+  --tile-shadow:0 10px 24px rgba(0,0,0,0.45);
+  --health-ring:#0a0d14;
+  --chip-bg:rgba(255,255,255,0.05);
+  --line:rgba(148,163,184,0.22);
+  --header-blur:rgba(10,13,20,0.82);
+  --elev-1:0 2px 10px rgba(0,0,0,0.45);
+  --tonal-mix:10%;
+  --mw-name:#fb7185;
+  --mw-okta:#38bdf8;
+  --mw-fga:#fbbf24;
+  --code-bg:#070a10;
+}
+[data-theme="light"]{
+  --bg:#f3f5f9;
+  --bg-grid:rgba(15,23,42,0.06);
+  --surface-solid:#ffffff;
+  --surface-2:#f8fafc;
+  --border:rgba(15,23,42,0.13);
+  --border-soft:rgba(15,23,42,0.08);
+  --text:#141a26;
+  --text-2:#475569;
+  --text-3:#64748b;
+  --tile-shadow:0 6px 18px rgba(15,23,42,0.12);
+  --health-ring:#f3f5f9;
+  --chip-bg:rgba(15,23,42,0.045);
+  --line:rgba(15,23,42,0.18);
+  --header-blur:rgba(243,245,249,0.86);
+  --elev-1:0 2px 8px rgba(15,23,42,0.08);
+  --tonal-mix:8%;
+  --mw-name:#e11d48;
+  --mw-okta:#0284c7;
+  --mw-fga:#b45309;
+  --code-bg:#0f172a;
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:var(--bg);background-image:radial-gradient(var(--bg-grid) 1px,transparent 1px);
+  background-size:24px 24px;font-family:var(--font-body);color:var(--text);
+  min-height:100vh;padding:0 24px 48px;overflow-x:auto;
+}
+.wrap{max-width:1500px;margin:0 auto}
+
+.page-header{
+  position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 4px;margin-bottom:16px;backdrop-filter:blur(14px);background:var(--header-blur);
+  border-bottom:1px solid var(--border-soft);
+}
+.brand{display:flex;align-items:center;gap:11px}
+.brand-mark{
+  width:30px;height:30px;border-radius:8px;background:var(--c-bff);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:13px;
+}
+.brand h1{font-size:15px;font-weight:700}
+.header-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.env-chip{
+  font-family:var(--font-mono);font-size:9.5px;font-weight:600;padding:4px 10px;border-radius:99px;
+  display:flex;align-items:center;gap:6px;color:var(--c-core);
+  background:color-mix(in srgb,var(--c-core) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--c-core) 30%,transparent);
+}
+.env-chip.down{color:var(--c-redis);background:color-mix(in srgb,var(--c-redis) 12%,transparent);border-color:color-mix(in srgb,var(--c-redis) 30%,transparent)}
+.env-chip .pulse{width:6px;height:6px;border-radius:50%;background:currentColor}
+.theme-toggle{
+  position:relative;width:50px;height:25px;border-radius:99px;cursor:pointer;border:1px solid var(--border);
+  background:var(--surface-2);display:flex;align-items:center;padding:3px;
+}
+.theme-toggle .knob{
+  width:18px;height:18px;border-radius:50%;background:#f59e0b;color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:10px;transition:transform .25s;
+}
+[data-theme="dark"] .theme-toggle .knob{transform:translateX(25px);background:#6366f1}
+.theme-toggle .knob i.fa-sun{display:block}.theme-toggle .knob i.fa-moon{display:none}
+[data-theme="dark"] .theme-toggle .knob i.fa-sun{display:none}[data-theme="dark"] .theme-toggle .knob i.fa-moon{display:block}
+
+/* Tabbed Testing Panel */
+.test-panel{
+  border-radius:12px;margin-bottom:22px;background:var(--surface-solid);
+  border:1px solid var(--border);box-shadow:var(--elev-1);overflow:hidden;
+}
+.tab-bar{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  padding:8px 12px;border-bottom:1px solid var(--border-soft);background:var(--surface-2);
+}
+.tab-btn{
+  padding:5px 12px;border-radius:7px;border:1px solid transparent;background:transparent;
+  color:var(--text-2);font-family:var(--font-mono);font-size:11px;font-weight:600;cursor:pointer;
+}
+.tab-btn.active{background:var(--c-bff);color:#fff}
+.tab-right{margin-left:auto}
+.tab-right select{
+  background:var(--code-bg);color:#e2e8f0;border:1px solid var(--border);
+  border-radius:7px;padding:5px 9px;font-family:var(--font-mono);font-size:11px;
+}
+.tab-pane{padding:10px 12px}
+.test-grid{display:flex;flex-wrap:wrap;gap:8px}
+.test-box{
+  display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:8px;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--text);
+  font-family:var(--font-mono);font-size:11px;font-weight:600;cursor:pointer;
+  transition:border-color .15s,transform .15s;
+}
+.test-box:hover{border-color:var(--c-bff);transform:translateY(-1px)}
+.test-box.running{border-color:var(--c-authz);box-shadow:0 0 0 1px var(--c-authz)}
+
+/* Spatial Canvas */
+.canvas{display:flex;align-items:flex-start;gap:0;padding:8px 0 14px;min-width:1300px}
+.left-col{display:flex;flex-direction:column;align-items:flex-start;flex-shrink:0;margin-right:22px}
+.access-pipe{display:flex;align-items:flex-start}
+
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:90px;opacity:.55;transition:opacity .2s;cursor:pointer}
+.node.active{opacity:1}
+.tile{
+  width:60px;height:60px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  font-size:22px;color:#fff;position:relative;box-shadow:var(--tile-shadow);transition:transform .2s,box-shadow .2s;
+}
+.node.active .tile{
+  transform:translateY(-4px) scale(1.06);
+  box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--c-authz),0 0 22px rgba(251,191,36,0.5);
+}
+.tile::after{
+  content:"";position:absolute;width:8px;height:8px;background:#22c55e;border-radius:50%;
+  top:-2px;right:-2px;border:2px solid var(--health-ring);
+}
+.node-label{font-size:11.5px;font-weight:600;text-align:center}
+.node-sub{font-family:var(--font-mono);font-size:9px;color:var(--text-3);text-align:center}
+
+.t-user{background:#3b82f6}.t-react{background:#0ea5e9}.t-bff{background:#8b5cf6}
+.t-okta{background:#2aa3e8}.t-redis{background:#dc2626}.t-inv{background:#10b981}
+.t-scan{background:#0284c7}.t-gov{background:#8b5cf6}.t-cost{background:#f59e0b}
+.t-port{background:#14b8a6}.t-db{background:#4053D6}.t-compat{background:#64748b}
+
+/* Arrows — ONLY .lit arrows animate */
+.flow{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:68px;padding-top:18px;opacity:.3;transition:opacity .2s}
+.flow.lit{opacity:1}
+.flow-label{font-family:var(--font-mono);font-size:9px;color:var(--text-3);white-space:nowrap}
+.flow.lit .flow-label{color:var(--c-authz);font-weight:700}
+.flow-line{
+  width:64px;height:2px;position:relative;border-radius:2px;
+  background-image:repeating-linear-gradient(to right,var(--line) 0 7px,transparent 7px 13px);
+}
+.flow-line::after{
+  content:"";position:absolute;right:-2px;top:-3.5px;
+  border-left:7px solid var(--line);border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;
+}
+.flow.lit .flow-line{
+  height:3px;background-image:repeating-linear-gradient(to right,var(--c-authz) 0 7px,transparent 7px 13px);
+  animation:dash .75s linear infinite;filter:drop-shadow(0 0 6px var(--c-authz));
+}
+.flow.lit .flow-line::after{border-left-color:var(--c-authz)}
+@keyframes dash{to{background-position:13px 0}}
+@keyframes vdash{to{background-position:0 13px}}
+
+.platform-zone{display:flex;flex-direction:column;align-items:flex-end;align-self:stretch;margin-top:4px}
+.platform-thread-wrap{display:flex;flex-direction:column;align-items:center;margin-right:44px;opacity:.3;transition:opacity .2s}
+.platform-thread-wrap.lit{opacity:1}
+.platform-thread{width:2px;height:28px;position:relative;background-image:repeating-linear-gradient(to bottom,var(--line) 0 6px,transparent 6px 11px)}
+.platform-thread::after{content:"";position:absolute;bottom:-2px;left:-3.5px;border-top:7px solid var(--line);border-left:4.5px solid transparent;border-right:4.5px solid transparent}
+.platform-thread-wrap.lit .platform-thread{background-image:repeating-linear-gradient(to bottom,var(--c-authz) 0 6px,transparent 6px 11px);animation:vdash .75s linear infinite}
+.platform-thread-wrap.lit .platform-thread::after{border-top-color:var(--c-authz)}
+
+.bus{position:relative;align-self:stretch;width:2px;flex-shrink:0;margin:28px 0 36px;opacity:.3;transition:opacity .2s}
+.bus.lit{opacity:1}
+.bus .spine{position:absolute;inset:0;width:2px;background-image:repeating-linear-gradient(to bottom,var(--line) 0 7px,transparent 7px 13px)}
+.bus.lit .spine{background-image:repeating-linear-gradient(to bottom,var(--c-authz) 0 7px,transparent 7px 13px);animation:vdash .75s linear infinite}
+.bus .joint{position:absolute;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--c-bff);border:2px solid var(--health-ring)}
+
+.eks-zone{
+  border:1.5px dashed rgba(139,92,246,0.5);border-radius:14px;padding:26px 16px 16px 6px;
+  position:relative;flex:1;display:flex;flex-direction:column;gap:18px;
+  background:color-mix(in srgb,#7c5cf6 4%,transparent);
+}
+.eks-label{position:absolute;top:-10px;left:16px;background:var(--bg);padding:0 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:1px;color:var(--c-bff)}
+.svc-row{display:flex;align-items:center}
+.branch{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;flex-shrink:0;opacity:.3;transition:opacity .2s}
+.branch.lit{opacity:1}
+.branch .flow-line{width:52px}
+.branch.lit .flow-line{height:3px;background-image:repeating-linear-gradient(to right,var(--c-authz) 0 7px,transparent 7px 13px);animation:dash .75s linear infinite;filter:drop-shadow(0 0 6px var(--c-authz))}
+.branch.lit .flow-line::after{border-left-color:var(--c-authz)}
+
+.card{border-radius:11px;background:var(--surface-solid);border:1px solid var(--border);box-shadow:var(--elev-1);flex:1}
+.card-head{display:flex;align-items:center;gap:8px;padding:11px 15px 0}
+.card-head .dot{width:8px;height:8px;border-radius:3px}
+.card-head h3{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px}
+.card-head .count{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-3)}
+.mw{
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  margin:9px 14px 0;padding:5px 10px;border-radius:7px;font-family:var(--font-mono);font-size:9px;
+  background:color-mix(in srgb,#f43f5e var(--tonal-mix),transparent);
+}
+.mw .mw-name{font-weight:700;color:var(--mw-name)}
+.mw .step-okta{color:var(--mw-okta)}.mw .step-fga{color:var(--mw-fga)}
+.card-body{padding:14px 16px}
+.grid{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+
+/* Live Demo Plane (Window Layouts + 3 Corner-Resizable Boxes) */
+.plane-bar{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  margin-top:16px;padding:7px 12px;border-radius:10px;
+  background:var(--surface-solid);border:1px solid var(--border);
+}
+.plane-bar-left{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.plane-bar-title{font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--text-3);margin-right:4px}
+.lay-btn{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;
+  border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);
+  font-family:var(--font-mono);font-size:10.5px;font-weight:600;cursor:pointer;
+}
+.lay-btn:hover{border-color:var(--c-bff);color:var(--text)}
+.lay-btn.active{background:var(--c-bff);border-color:var(--c-bff);color:#fff}
+.demo-plane{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;align-items:flex-start}
+.demo-plane.layout-3col .out-panel{flex:1 1 calc(33.33% - 10px)}
+.demo-plane.layout-2col .out-panel{flex:1 1 calc(50% - 10px)}
+.demo-plane.layout-stack .out-panel{flex:1 1 100%}
+.demo-plane.layout-split .out-panel{flex:1 1 calc(50% - 10px);height:340px}
+.stage-flows{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.flow-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:var(--bg);border:1px solid var(--border-soft);width:100%}
+.flow-tag{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;background:color-mix(in srgb,var(--c-bff) 14%,transparent);color:var(--c-bff);white-space:nowrap}
+.out-panel{
+  position:relative;flex:1 1 380px;min-width:260px;min-height:220px;height:260px;
+  display:flex;flex-direction:column;border-radius:12px;background:var(--surface-solid);
+  border:1px solid var(--border);padding:14px 16px;box-shadow:var(--elev-1);
+}
+.out-panel.maximized{flex:1 1 100%!important;width:100%!important;height:460px!important}
+.out-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-family:var(--font-mono);font-size:11px;color:var(--text-3)}
+.out-head-right{display:flex;align-items:center;gap:6px}
+.expand-btn{background:transparent;border:1px solid var(--border);color:var(--text-2);border-radius:5px;padding:2px 6px;font-size:10px;cursor:pointer}
+.expand-btn:hover{border-color:var(--c-bff);color:var(--text)}
+.corner-handle{position:absolute;width:12px;height:12px;z-index:10;opacity:.45;transition:opacity .15s}
+.corner-handle:hover{opacity:1}
+.corner-handle.nw{top:2px;left:2px;cursor:nwse-resize;border-top:2px solid var(--c-bff);border-left:2px solid var(--c-bff);border-top-left-radius:4px}
+.corner-handle.ne{top:2px;right:2px;cursor:nesw-resize;border-top:2px solid var(--c-bff);border-right:2px solid var(--c-bff);border-top-right-radius:4px}
+.corner-handle.sw{bottom:2px;left:2px;cursor:nesw-resize;border-bottom:2px solid var(--c-bff);border-left:2px solid var(--c-bff);border-bottom-left-radius:4px}
+.corner-handle.se{bottom:2px;right:2px;cursor:nwse-resize;border-bottom:2px solid var(--c-bff);border-right:2px solid var(--c-bff);border-bottom-right-radius:4px}
+.pill{padding:2px 8px;border-radius:999px;font-family:var(--font-mono);font-size:10px;font-weight:700}
+.pass{background:rgba(16,185,129,0.18);color:#34d399;border:1px solid rgba(16,185,129,0.4)}
+.fail{background:rgba(220,38,38,0.18);color:#f87171;border:1px solid rgba(220,38,38,0.4)}
+.info{background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35)}
+pre{
+  flex:1;background:var(--code-bg);color:#e2e8f0;border:1px solid var(--border-soft);border-radius:8px;
+  padding:10px;font-family:var(--font-mono);font-size:11px;line-height:1.45;
+  overflow:auto;white-space:pre-wrap;word-break:break-word;
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="page-header">
+    <div class="brand">
+      <div class="brand-mark"><i class="fa-solid fa-circle-nodes"></i></div>
+      <h1>ARAD Live Monitor — Integrated Over Real ARAD</h1>
+    </div>
+    <div class="header-right">
+      <div class="env-chip" id="bffChip"><span class="pulse"></span>BFF :8001</div>
+      <div class="env-chip" id="apiChip"><span class="pulse"></span>API :8000</div>
+      <div class="env-chip" id="redisChip"><span class="pulse"></span>REDIS :6379</div>
+      <div class="env-chip" id="dbChip"><span class="pulse"></span>SQLITE</div>
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">
+        <span class="knob"><i class="fa-solid fa-sun"></i><i class="fa-solid fa-moon"></i></span>
+      </button>
+    </div>
+  </header>
+
+  <section class="test-panel">
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="filterStage('all', this)">All</button>
+      <button class="tab-btn" onclick="filterStage('1', this)">Stage 1</button>
+      <button class="tab-btn" onclick="filterStage('2', this)">Stage 2</button>
+      <button class="tab-btn" onclick="filterStage('3', this)">Stage 3</button>
+      <button class="tab-btn" onclick="filterStage('4', this)">Stage 4</button>
+      <button class="tab-btn" onclick="filterStage('db', this)">Database &amp; Redis</button>
+      <div class="tab-right">
+        <select id="userSelect">
+          <option value="adam.admin@example.com">adam.admin@example.com (platform_admin)</option>
+          <option value="lena.leader@example.com">lena.leader@example.com (leadership)</option>
+          <option value="maria.manager@example.com">maria.manager@example.com (manager)</option>
+          <option value="dev.one@example.com">dev.one@example.com (developer)</option>
+        </select>
+      </div>
+    </div>
+    <div class="tab-pane">
+      <div class="test-grid">
+        <button class="test-box" data-stage="1" onclick="runBox(this, () => runAction('api_health', 'GET :8000/v1/health', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-stethoscope" style="color:var(--c-core)"></i> API /v1/health</button>
+        <button class="test-box" data-stage="1" onclick="runBox(this, () => runAction('rfc9457', 'RFC 9457 Error', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-triangle-exclamation" style="color:var(--c-support)"></i> RFC 9457 Error</button>
+        <button class="test-box" data-stage="2" onclick="runBox(this, () => runAction('openapi', 'OpenAPI /v1 Spec', ['n-bff','n-inv','n-scan','n-gov','n-cost','n-port'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-file-code" style="color:var(--c-client)"></i> OpenAPI /v1 Spec</button>
+        <button class="test-box" data-stage="2" onclick="runBox(this, () => runProxy('/v1/scanning/apps/1/scans', 'n-scan'))"><i class="fa-solid fa-magnifying-glass-chart" style="color:var(--c-okta)"></i> Proxy /v1/scanning</button>
+        <button class="test-box" data-stage="2" onclick="runBox(this, () => runProxy('/v1/governance/requests', 'n-gov'))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> Proxy /v1/governance</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, pingStatus)"><i class="fa-solid fa-heart-pulse" style="color:var(--c-core)"></i> Ping Stack</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r1_redis_guard', 'R1: Redis Startup Guard', ['n-bff','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-shield-halved" style="color:var(--c-redis)"></i> R1: Redis Guard</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r2_session_ttl', 'R2: Fixed 8h Session TTL', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-clock" style="color:var(--c-authz)"></i> R2: Session TTL</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r3_session_fixation', 'R3: Session Fixation Probe', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-fingerprint" style="color:var(--c-support)"></i> R3: Session Fixation</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r4_scope_drift', 'R4: Okta Scope Drift Check', ['n-bff','n-okta','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-tags" style="color:var(--c-okta)"></i> R4: Scope Drift</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('users', 'GET /auth/users', ['n-spa','n-bff','n-db'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-users" style="color:var(--c-client)"></i> GET /auth/users</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('dev_login', 'POST /auth/dev-login', ['n-user','n-spa','n-bff','n-redis','n-db'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Dev Login</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-bff)"></i> GET /auth/me</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/inventory/apps', 'n-inv'))"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Proxy /v1/inventory/apps</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/portfolio', 'n-port'))"><i class="fa-solid fa-chart-line" style="color:var(--c-core)"></i> Proxy /v1/portfolio</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/cost/showback', 'n-cost'))"><i class="fa-solid fa-coins" style="color:var(--c-support)"></i> Proxy /v1/cost/showback</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('okta_pkce', 'Okta PKCE S256', ['n-user','n-spa','n-bff','n-okta','n-redis'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Okta PKCE S256</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
+        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('csrf_403', 'B12 CSRF Check', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-shield-virus" style="color:var(--c-redis)"></i> CSRF 403</button>
+        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('api_401', 'API 401 (No JWT)', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-lock" style="color:var(--c-authz)"></i> API 401 (No JWT)</button>
+        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
+        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
+        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
+        <button class="test-box" data-stage="db" onclick="runBox(this, loadRedis)"><i class="fa-solid fa-database" style="color:var(--c-redis)"></i> Redis: local:bff:*</button>
+      </div>
+      <div id="stageFlows" class="stage-flows" style="display:none"></div>
+    </div>
+  </section>
+
+  <!-- Spatial Architecture Diagram -->
+  <div class="canvas">
+    <div class="left-col">
+      <div class="access-pipe">
+        <div class="node" id="n-user"><div class="tile t-user"><i class="fa-solid fa-user"></i></div><div class="node-label">Engineer</div><div class="node-sub">Browser</div></div>
+        <div class="flow" id="f-user-spa"><span class="flow-label">HTTPS</span><span class="flow-line"></span></div>
+        <div class="node" id="n-spa"><div class="tile t-react"><i class="fa-brands fa-react"></i></div><div class="node-label">Monitor UI</div><div class="node-sub">:5175</div></div>
+        <div class="flow" id="f-spa-bff"><span class="flow-label">bff.sid</span><span class="flow-line"></span></div>
+        <div class="node" id="n-bff"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub">:8001</div></div>
+      </div>
+
+      <div class="platform-zone">
+        <div class="platform-thread-wrap" id="f-bff-plat"><span class="platform-thread"></span></div>
+        <div class="card" style="width:360px;margin-top:4px">
+          <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Auth &amp; Session Store</h3></div>
+          <div class="card-body">
+            <div class="grid">
+              <div class="node" id="n-okta"><div class="tile t-okta"><i class="fa-solid fa-key"></i></div><div class="node-label">Okta OIDC</div><div class="node-sub">integrator-9490279</div></div>
+              <div class="node" id="n-redis"><div class="tile t-redis"><i class="fa-solid fa-database"></i></div><div class="node-label">Redis</div><div class="node-sub">:6379 local:bff:*</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flow" id="f-bff-bus" style="padding-top:24px;min-width:54px"><span class="flow-label">Bearer</span><span class="flow-line" style="width:52px"></span></div>
+    <div class="bus" id="f-bus"><div class="spine"></div><div class="joint" style="top:118px"></div><div class="joint" style="top:315px"></div></div>
+
+    <div style="flex:1;display:flex;flex-direction:column;gap:18px">
+      <div class="eks-zone">
+        <div class="eks-label">ARAD API POD (APP_TYPE=api :8000)</div>
+        <div class="svc-row">
+          <div class="branch" id="f-bus-api"><span class="flow-label">/v1/*</span><span class="flow-line"></span></div>
+          <div class="card">
+            <div class="card-head"><span class="dot" style="background:var(--c-core)"></span><h3 style="color:var(--c-core)">Core Domain APIs</h3><span class="count">34 /v1/* routes</span></div>
+            <div class="mw"><span class="mw-name">Middleware</span> &rarr; <span class="step-okta">RS256 JWTValidator (4A)</span> + <span class="step-fga">Gate 1 require_scope (4B)</span></div>
+            <div class="card-body">
+              <div class="grid">
+                <div class="node" id="n-inv"><div class="tile t-inv"><i class="fa-solid fa-boxes-stacked"></i></div><div class="node-label">Inventory</div><div class="node-sub">/v1/inventory</div></div>
+                <div class="node" id="n-scan"><div class="tile t-scan"><i class="fa-solid fa-magnifying-glass-chart"></i></div><div class="node-label">Scanning</div><div class="node-sub">/v1/scanning</div></div>
+                <div class="node" id="n-gov"><div class="tile t-gov"><i class="fa-solid fa-gavel"></i></div><div class="node-label">Governance</div><div class="node-sub">/v1/governance</div></div>
+                <div class="node" id="n-cost"><div class="tile t-cost"><i class="fa-solid fa-coins"></i></div><div class="node-label">Cost</div><div class="node-sub">/v1/cost</div></div>
+                <div class="node" id="n-port"><div class="tile t-port"><i class="fa-solid fa-chart-line"></i></div><div class="node-label">Portfolio</div><div class="node-sub">/v1/portfolio</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="svc-row">
+          <div class="branch" id="f-bus-sup"><span class="flow-label">Compat / DB</span><span class="flow-line"></span></div>
+          <div class="card">
+            <div class="card-head"><span class="dot" style="background:var(--c-support)"></span><h3 style="color:var(--c-support)">Auth Compat &amp; Persistence</h3></div>
+            <div class="card-body">
+              <div class="grid">
+                <div class="node" id="n-compat"><div class="tile t-compat"><i class="fa-solid fa-code-branch"></i></div><div class="node-label">Auth Compat</div><div class="node-sub">/api/auth/*</div></div>
+                <div class="node" id="n-db"><div class="tile t-db"><i class="fa-solid fa-server"></i></div><div class="node-label">SQLite DB</div><div class="node-sub">arad.db</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Window Layout Controls + Live Demo Plane -->
+  <div class="plane-bar">
+    <div class="plane-bar-left">
+      <span class="plane-bar-title">WINDOW LAYOUT</span>
+      <button class="lay-btn active" data-layout="layout-3col" onclick="setWindowLayout('layout-3col')"><i class="fa-solid fa-table-columns"></i> 3-Col</button>
+      <button class="lay-btn" data-layout="layout-2col" onclick="setWindowLayout('layout-2col')"><i class="fa-solid fa-border-all"></i> 2-Col</button>
+      <button class="lay-btn" data-layout="layout-stack" onclick="setWindowLayout('layout-stack')"><i class="fa-solid fa-bars"></i> Stack</button>
+      <button class="lay-btn" data-layout="layout-split" onclick="setWindowLayout('layout-split')"><i class="fa-solid fa-columns"></i> Split 50/50</button>
+    </div>
+    <button class="lay-btn" onclick="resetWindowLayout()" title="Reset window sizes and layout"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+  </div>
+  <div class="demo-plane layout-3col" id="demoPlane">
+    <div class="out-panel" id="boxResp">
+      <div class="corner-handle nw"></div><div class="corner-handle ne"></div><div class="corner-handle sw"></div><div class="corner-handle se"></div>
+      <div class="out-head">
+        <span id="outLabel">Live Response</span>
+        <div class="out-head-right"><span class="pill info" id="statusPill">IDLE</span><button class="expand-btn" onclick="toggleMax('boxResp')" title="Expand">&#x2922;</button></div>
+      </div>
+      <pre id="actionOut">{}</pre>
+    </div>
+    <div class="out-panel" id="stepBox" style="display:none">
+      <div class="corner-handle nw"></div><div class="corner-handle ne"></div><div class="corner-handle sw"></div><div class="corner-handle se"></div>
+      <div class="out-head">
+        <span id="stepLabel">Clicked Box State</span>
+        <div class="out-head-right"><span class="pill info" id="stepPill">NONE</span><button class="expand-btn" onclick="toggleMax('stepBox')" title="Expand">&#x2922;</button></div>
+      </div>
+      <pre id="stepStateOut">Click any box or flow step to inspect its exact state of data.</pre>
+    </div>
+    <div class="out-panel" id="boxSess">
+      <div class="corner-handle nw"></div><div class="corner-handle ne"></div><div class="corner-handle sw"></div><div class="corner-handle se"></div>
+      <div class="out-head">
+        <span>Live Session, Cookie ID &amp; Redis State</span>
+        <div class="out-head-right"><span class="pill info" id="sessionPill">CHECKING</span><button class="expand-btn" onclick="toggleMax('boxSess')" title="Expand">&#x2922;</button></div>
+      </div>
+      <pre id="sessionOut">Loading...</pre>
+    </div>
+  </div>
+
+</div>
+
+<script>
+document.getElementById("themeToggle").addEventListener("click", () => {
+  const r = document.documentElement;
+  r.setAttribute("data-theme", r.getAttribute("data-theme") === "dark" ? "light" : "dark");
+});
+
+function setLivePath(nodes, arrows) {
+  document.querySelectorAll(".node").forEach(n => n.classList.remove("active"));
+  document.querySelectorAll(".flow,.platform-thread-wrap,.bus,.branch").forEach(a => a.classList.remove("lit"));
+  nodes.forEach(id => document.getElementById(id)?.classList.add("active"));
+  arrows.forEach(id => document.getElementById(id)?.classList.add("lit"));
+}
+
+let activeTab = "all";
+
+const STAGE_FLOWS = {
+  "1": [
+    {
+      name: "Core Health & Error Flow",
+      steps: [
+        { label: "1. API /v1/health", fn: () => runAction("api_health", "GET :8000/v1/health", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "2. RFC 9457 (404)", fn: () => runAction("rfc9457", "RFC 9457 Error", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) }
+      ]
+    }
+  ],
+  "2": [
+    {
+      name: "All 5 /v1/* Domains Flow",
+      steps: [
+        { label: "1. OpenAPI /v1 Spec", fn: () => runAction("openapi", "OpenAPI /v1 Spec", ["n-bff","n-inv","n-scan","n-gov","n-cost","n-port"], ["f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "2. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
+        { label: "3. /v1/inventory", fn: () => runProxy("/v1/inventory/apps", "n-inv") },
+        { label: "4. /v1/scanning", fn: () => runProxy("/v1/scanning/apps/1/scans", "n-scan") },
+        { label: "5. /v1/governance", fn: () => runProxy("/v1/governance/requests", "n-gov") },
+        { label: "6. /v1/cost", fn: () => runProxy("/v1/cost/showback", "n-cost") },
+        { label: "7. /v1/portfolio", fn: () => runProxy("/v1/portfolio", "n-port") }
+      ]
+    }
+  ],
+  "3": [
+    {
+      name: "Flow 3A · Dev Session Lifecycle",
+      steps: [
+        { label: "0. R1 Redis Guard", fn: () => runAction("r1_redis_guard", "R1: Redis Startup Guard", ["n-bff","n-redis"], ["f-bff-plat"]) },
+        { label: "0b. R2 Session TTL", fn: () => runAction("r2_session_ttl", "R2: Fixed 8h Session TTL", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
+        { label: "0c. R3 Fixation", fn: () => runAction("r3_session_fixation", "R3: Session Fixation Probe", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
+        { label: "0d. R4 Scopes", fn: () => runAction("r4_scope_drift", "R4: Okta Scope Drift Check", ["n-bff","n-okta","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "1. Ping Stack", fn: () => pingStatus() },
+        { label: "2. Load Users", fn: () => runAction("users", "GET /auth/users", ["n-spa","n-bff","n-db"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-sup"]) },
+        { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
+        { label: "4. GET /auth/me", fn: () => runAction("me", "GET /auth/me", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
+        { label: "5. Proxy /v1/inventory", fn: () => runProxy("/v1/inventory/apps", "n-inv") },
+        { label: "6. Inspect Redis", fn: () => loadRedis() },
+        { label: "7. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis","n-okta"], ["f-spa-bff","f-bff-plat"]) }
+      ]
+    },
+    {
+      name: "Flow 3B · Okta PKCE S256",
+      steps: [
+        { label: "1. Ping Stack", fn: () => pingStatus() },
+        { label: "2. Okta PKCE S256", fn: () => runAction("okta_pkce", "Okta PKCE S256", ["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
+        { label: "3. Callback -> Session", fn: () => runAction("dev_login", "Callback -> Redis Session", ["n-bff","n-redis","n-db"], ["f-bff-plat"]) },
+        { label: "4. GET /auth/me", fn: () => runAction("me", "GET /auth/me", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
+        { label: "5. Inspect Redis", fn: () => loadRedis() }
+      ]
+    }
+  ],
+  "4": [
+    {
+      name: "Gate 1 JWT & B12 CSRF Flow",
+      steps: [
+        { label: "1. API 401 (No JWT)", fn: () => runAction("api_401", "API 401 (No JWT)", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "2. CSRF 403 (No Header)", fn: () => runAction("csrf_403", "B12 CSRF Check", ["n-spa","n-bff"], ["f-spa-bff"]) },
+        { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
+        { label: "4. Proxy /v1/portfolio (200)", fn: () => runProxy("/v1/portfolio", "n-port") },
+        { label: "5. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) }
+      ]
+    }
+  ],
+  "db": [
+    {
+      name: "SQLite & Redis Inspection Flow",
+      steps: [
+        { label: "1. DB: users", fn: () => loadDb("users") },
+        { label: "2. DB: applications", fn: () => loadDb("applications") },
+        { label: "3. DB: audit_log", fn: () => loadDb("audit_log") },
+        { label: "4. Redis: local:bff:*", fn: () => loadRedis() }
+      ]
+    }
+  ]
+};
+
+function renderStageFlows(stage) {
+  const wrap = document.getElementById("stageFlows");
+  const flows = STAGE_FLOWS[stage] || [];
+  if (!flows.length) {
+    wrap.style.display = "none";
+    wrap.innerHTML = "";
+    return;
+  }
+  wrap.style.display = "flex";
+  wrap.innerHTML = "";
+  flows.forEach((flow, fIdx) => {
+    const row = document.createElement("div");
+    row.className = "flow-row";
+
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0";
+
+    const runBtn = document.createElement("button");
+    runBtn.className = "test-box";
+    runBtn.title = `Run ${flow.name}`;
+    runBtn.style.cssText = "background:var(--c-bff);color:#fff;border-color:var(--c-bff);padding:7px 10px";
+    runBtn.innerHTML = '<i class="fa-solid fa-play"></i>';
+    runBtn.onclick = () => runFlowRow(stage, fIdx);
+    controls.appendChild(runBtn);
+
+    const clrBtn = document.createElement("button");
+    clrBtn.className = "test-box";
+    clrBtn.title = "Clear flow";
+    clrBtn.style.padding = "7px 10px";
+    clrBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
+    clrBtn.onclick = clearFlow;
+    controls.appendChild(clrBtn);
+
+    row.appendChild(controls);
+
+    flow.steps.forEach((step, sIdx) => {
+      if (sIdx > 0) {
+        const arr = document.createElement("span");
+        arr.style.cssText = "color:var(--c-authz);font-weight:700";
+        arr.innerHTML = "&rarr;";
+        row.appendChild(arr);
+      }
+      const btn = document.createElement("button");
+      btn.className = `test-box flow-btn-${stage}-${fIdx}`;
+      btn.textContent = step.label;
+      btn.onclick = () => runBox(btn, step.fn);
+      row.appendChild(btn);
+    });
+
+    const tag = document.createElement("span");
+    tag.className = "flow-tag";
+    tag.style.marginLeft = "auto";
+    tag.textContent = flow.name;
+    row.appendChild(tag);
+    wrap.appendChild(row);
+  });
+}
+
+function filterStage(stage, btn) {
+  activeTab = stage;
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderStageFlows(stage);
+  document.querySelectorAll(".test-grid > .test-box").forEach(box => {
+    box.style.display = (stage === "all" || box.dataset.stage === stage) ? "inline-flex" : "none";
+  });
+}
+
+async function runFlowRow(stage, fIdx) {
+  const flow = (STAGE_FLOWS[stage] || [])[fIdx];
+  if (!flow) return;
+  const btns = document.querySelectorAll(`.flow-btn-${stage}-${fIdx}`);
+  for (let i = 0; i < flow.steps.length; i++) {
+    await runBox(btns[i], flow.steps[i].fn);
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+
+function clearFlow() {
+  setLivePath([], []);
+  document.querySelectorAll(".test-box").forEach(b => b.classList.remove("running"));
+  showOut("Cleared", 0, {});
+  document.getElementById("stepBox").style.display = "none";
+}
+
+const LAYOUT_STORAGE_KEY = "arad_monitor_layout_v1";
+
+function saveWindowState(overrideLayout) {
+  const plane = document.getElementById("demoPlane");
+  const currentLayout = overrideLayout || ["layout-3col","layout-2col","layout-stack","layout-split"].find(c => plane.classList.contains(c)) || "layout-3col";
+  const sizes = {};
+  document.querySelectorAll(".out-panel").forEach(p => {
+    if (p.style.width || p.style.height) {
+      sizes[p.id] = { width: p.style.width, height: p.style.height, flex: p.style.flex };
+    }
+  });
+  localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ layout: currentLayout, sizes }));
+}
+
+function setWindowLayout(layoutClass, skipSave = false) {
+  const plane = document.getElementById("demoPlane");
+  plane.classList.remove("layout-3col","layout-2col","layout-stack","layout-split");
+  plane.classList.add(layoutClass);
+  document.querySelectorAll(".lay-btn[data-layout]").forEach(b => {
+    b.classList.toggle("active", b.dataset.layout === layoutClass);
+  });
+  if (!skipSave) {
+    document.querySelectorAll(".out-panel").forEach(p => {
+      p.classList.remove("maximized");
+      p.style.width = "";
+      p.style.height = "";
+      p.style.flex = "";
+    });
+    saveWindowState(layoutClass);
+  }
+}
+
+function resetWindowLayout() {
+  localStorage.removeItem(LAYOUT_STORAGE_KEY);
+  document.querySelectorAll(".out-panel").forEach(p => {
+    p.classList.remove("maximized");
+    p.style.width = "";
+    p.style.height = "";
+    p.style.flex = "";
+  });
+  setWindowLayout("layout-3col", true);
+}
+
+function restoreWindowState() {
+  try {
+    const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.layout) setWindowLayout(saved.layout, true);
+    if (saved.sizes) {
+      Object.entries(saved.sizes).forEach(([id, s]) => {
+        const el = document.getElementById(id);
+        if (el) {
+          if (s.width) el.style.width = s.width;
+          if (s.height) el.style.height = s.height;
+          if (s.flex) el.style.flex = s.flex;
+        }
+      });
+    }
+  } catch {}
+}
+
+function toggleMax(id) {
+  document.getElementById(id).classList.toggle("maximized");
+}
+
+// Enable 4-corner mouse drag resizing on all 3 inspector boxes + remember last edit
+document.querySelectorAll(".out-panel .corner-handle").forEach(handle => {
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const panel = handle.parentElement;
+    panel.classList.remove("maximized");
+    const rect = panel.getBoundingClientRect();
+    const startX = e.clientX, startY = e.clientY;
+    const isLeft = handle.classList.contains("nw") || handle.classList.contains("sw");
+    const isTop = handle.classList.contains("nw") || handle.classList.contains("ne");
+    const onMove = ev => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const newW = Math.max(260, rect.width + (isLeft ? -dx : dx));
+      const newH = Math.max(180, rect.height + (isTop ? -dy : dy));
+      panel.style.flex = `0 0 ${newW}px`;
+      panel.style.width = `${newW}px`;
+      panel.style.height = `${newH}px`;
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      saveWindowState();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+});
+
+restoreWindowState();
+
+async function runBox(el, fn) {
+  document.querySelectorAll(".test-box").forEach(b => b.classList.remove("running"));
+  el.classList.add("running");
+  await fn();
+}
+
+function showOut(label, status, payload) {
+  document.getElementById("outLabel").textContent = label;
+  const p = document.getElementById("statusPill");
+  p.className = "pill " + (status >= 200 && status < 300 ? "pass" : status === 0 ? "info" : "fail");
+  p.textContent = status ? `HTTP ${status}` : "INFO";
+  document.getElementById("actionOut").textContent = JSON.stringify(payload, null, 2);
+
+  // Show and update Clicked Box State panel when a flow step/box is clicked
+  if (label !== "Cleared" && label !== "Stack Status") {
+    document.getElementById("stepBox").style.display = "flex";
+  }
+  document.getElementById("stepLabel").textContent = `State: ${label}`;
+  const sp = document.getElementById("stepPill");
+  sp.className = p.className;
+  sp.textContent = status ? `HTTP ${status}` : "NODE";
+  const stateObj = {
+    selected_tab: activeTab === "all" ? "All" : `Stage ${activeTab}`,
+    box_or_step: label,
+    http_status: status || null,
+    via: payload?.via || null,
+    session_id: payload?.session_id || null,
+    bff_sid_present: Boolean(payload?.bff_sid_cookie),
+    correlation_id: payload?.correlation_id || null,
+    data_summary: Array.isArray(payload?.data)
+      ? `${payload.data.length} items`
+      : Array.isArray(payload?.rows)
+      ? `${payload.rows.length} DB rows in '${payload.table}'`
+      : payload?.entries
+      ? `${payload.key_count} Redis keys`
+      : payload?.data && typeof payload.data === "object"
+      ? Object.keys(payload.data)
+      : payload
+  };
+  document.getElementById("stepStateOut").textContent = JSON.stringify(stateObj, null, 2);
+}
+
+async function refreshSession() {
+  try {
+    const res = await fetch("/api/monitor/session").then(r => r.json());
+    const sp = document.getElementById("sessionPill");
+    if (res.me_status === 200 && res.session?.is_authenticated) {
+      sp.className = "pill pass";
+      sp.textContent = `${res.session.role.toUpperCase()} · LIVE`;
+    } else {
+      sp.className = "pill fail";
+      sp.textContent = "UNAUTH";
+    }
+    document.getElementById("sessionOut").textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    document.getElementById("sessionOut").textContent = JSON.stringify({ error: e.message }, null, 2);
+  }
+}
+
+async function pingStatus() {
+  setLivePath(["n-user","n-spa","n-bff","n-redis","n-inv","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api","f-bus-sup"]);
+  const st = await fetch("/api/monitor/status").then(r => r.json());
+  const setChip = (id, ok, txt) => {
+    const el = document.getElementById(id);
+    el.className = "env-chip" + (ok ? "" : " down");
+    el.innerHTML = `<span class="pulse"></span>${txt}`;
+  };
+  setChip("bffChip", st.bff_8001?.online, `BFF :8001 ${st.bff_8001?.online ? "ON" : "OFF"}`);
+  setChip("apiChip", st.api_8000?.online, `API :8000 ${st.api_8000?.online ? "ON" : "OFF"}`);
+  setChip("redisChip", st.redis_6379?.connected, `REDIS :6379 ${st.redis_6379?.connected ? "ON" : "OFF"}`);
+  setChip("dbChip", st.sqlite_db?.exists, `SQLITE ${st.sqlite_db?.exists ? "OK" : "MISSING"}`);
+  showOut("Stack Status", 200, st);
+  await refreshSession();
+}
+
+async function runAction(action, label, nodes, arrows) {
+  setLivePath(nodes, arrows);
+  const email = document.getElementById("userSelect").value;
+  const r = await fetch("/api/monitor/test-flow", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, email })
+  }).then(x => x.json());
+  showOut(label, r.status || 200, r);
+  await refreshSession();
+}
+
+async function runProxy(path, targetNode) {
+  setLivePath(["n-spa","n-bff","n-redis",targetNode,"n-db"], ["f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api"]);
+  const r = await fetch("/api/monitor/test-flow", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "proxy", path })
+  }).then(x => x.json());
+  showOut(`Proxy GET ${path}`, r.status || 200, r);
+}
+
+async function loadDb(table) {
+  setLivePath(["n-spa","n-bff","n-db"], ["f-bff-bus","f-bus","f-bus-sup"]);
+  const r = await fetch(`/api/monitor/db/${table}`).then(x => x.json());
+  showOut(`SQLite Table: ${table}`, 200, r);
+}
+
+async function loadRedis() {
+  setLivePath(["n-bff","n-redis"], ["f-bff-plat"]);
+  const r = await fetch("/api/monitor/redis").then(x => x.json());
+  showOut("Redis local:bff:* Snapshot", 200, r);
+}
+
+function openOktaLogin() {
+  setLivePath(["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]);
+  showOut("Okta /auth/login", 0, { url: "http://localhost:8001/auth/login", note: "Opened in new tab for 302 PKCE S256 inspection" });
+  window.open("http://localhost:8001/auth/login", "_blank");
+}
+
+const NODE_INFO = {
+  "n-user": { cfg: { nodes:["n-user","n-spa"], arrows:["f-user-spa"] }, data: { component:"Engineer Browser", stage:"Stage 3–4" } },
+  "n-spa": { cfg: { nodes:["n-user","n-spa","n-bff"], arrows:["f-user-spa","f-spa-bff"] }, data: { component:"Monitor UI (:5175)", stage:"Live Monitor" } },
+  "n-bff": { cfg: { nodes:["n-spa","n-bff","n-redis","n-okta"], arrows:["f-spa-bff","f-bff-plat"] }, data: { component:"ARAD BFF (:8001)", files:["api/bff/session.py","api/bff/service.py","api/bff/controller.py","api/bff/csrf.py"] } },
+  "n-okta": { cfg: { nodes:["n-bff","n-okta"], arrows:["f-bff-plat"] }, data: { component:"Okta OIDC", org:"integrator-9490279.okta.com", files:["infra/terraform/okta/arad_portal.tf"] } },
+  "n-redis": { cfg: { nodes:["n-bff","n-redis"], arrows:["f-bff-plat"] }, data: { component:"Redis (:6379)", keys:["local:bff:session:<sid>","local:bff:token:<sid>","local:bff:refresh_lock:<sid>"] } },
+  "n-inv": { cfg: { nodes:["n-bff","n-inv","n-db"], arrows:["f-bff-bus","f-bus","f-bus-api"] }, data: { component:"Inventory API", routes:6, prefix:"/v1/inventory" } },
+  "n-scan": { cfg: { nodes:["n-bff","n-scan","n-db"], arrows:["f-bff-bus","f-bus","f-bus-api"] }, data: { component:"Scanning API", routes:5, prefix:"/v1/scanning" } },
+  "n-gov": { cfg: { nodes:["n-bff","n-gov","n-db"], arrows:["f-bff-bus","f-bus","f-bus-api"] }, data: { component:"Governance API", routes:9, prefix:"/v1/governance" } },
+  "n-cost": { cfg: { nodes:["n-bff","n-cost","n-db"], arrows:["f-bff-bus","f-bus","f-bus-api"] }, data: { component:"Cost API", routes:8, prefix:"/v1/cost" } },
+  "n-port": { cfg: { nodes:["n-bff","n-port","n-db"], arrows:["f-bff-bus","f-bus","f-bus-api"] }, data: { component:"Portfolio API", routes:6, prefix:"/v1/portfolio" } },
+  "n-compat": { cfg: { nodes:["n-bff","n-compat","n-db"], arrows:["f-bff-bus","f-bus","f-bus-sup"] }, data: { component:"Auth Compat", prefix:"/api/auth/*" } },
+  "n-db": { cfg: { nodes:["n-inv","n-compat","n-db"], arrows:["f-bus","f-bus-api","f-bus-sup"] }, data: { component:"SQLite DB (arad.db)", alembic_head:"c90c9cb37b2a" } }
+};
+
+document.querySelectorAll(".node").forEach(n => {
+  n.addEventListener("click", () => {
+    const info = NODE_INFO[n.id];
+    if (!info) return;
+    setLivePath(info.cfg.nodes, info.cfg.arrows);
+    showOut(`Node: ${info.data.component}`, 0, info.data);
+  });
+});
+
+pingStatus();
+</script>
+</body>
+</html>

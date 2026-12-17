@@ -139,6 +139,9 @@ api/
 - **Ruff Lint & Format (`api/`):** `uv run ruff check .` → **`All checks passed!`** · `uv run ruff format --check .` → **`104 files already formatted`**.
 - **Full Backend Suite (`api/`):** `uv run pytest -ra` → **`566 passed, 6 skipped, 1 warning in 73.87s (0:01:13)`** (6 skipped = the 6 explicitly `PUBLIC` routes in `tests/test_contract.py`).
 
+> [!tip] Interactive Live Monitor (`Stage 4` Tab) <span class="src-ref" title="ARAD vault/arad-live-monitor/server.py :: api_401, csrf_403, proxy">&lt;/&gt;</span>
+> In `arad-live-monitor` (`http://127.0.0.1:5175`), run the **`Stage 4`** flow (`API 401 (No JWT)` → `CSRF 403 (No Header)` → `Dev Login` → `Proxy /v1/portfolio (200)` → `Logout`) to verify `FGAAuthMiddleware` and `B12` CSRF enforcement live.
+
 ---
 
 ## Part II — Interactive Prompt & Response Log
