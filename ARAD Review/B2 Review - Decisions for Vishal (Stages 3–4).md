@@ -403,12 +403,16 @@ Not yet tested: a real Okta access token. When we run one, confirm that the toke
 - `api/services/auth/fga_auth_middleware.py`: removed `OKTA_GROUP_TO_ROLE` / `normalized_groups` lookup and set `"is_platform_admin": False` and `"groups": []` until Stage 5 (OpenFGA).
 - `api/tests/conftest.py` & `api/tests/shared/test_jwt_validator.py`: removed `"groups"` from `make_test_jwt()` and fake access token claims, updating `test_jwt_validator.py` to assert `is_platform_admin is False`; verified `arad-live-monitor` `a1_admin_bypass` (`fixed: true`).
 
-### A2. The API pod must refuse to start without its JWT settings (accepted; Vishal to do)
+### A2. The API pod must refuse to start without its JWT settings (validator done; unconditional mount awaits C3/A4)
 - **Found:** `FGAAuthMiddleware` is only mounted when `OKTA_JWKS_URI` is set ([core/middleware.py:80](api/core/middleware.py#L80)), and that setting defaults to empty. HOV always mounts it.
 - Without the middleware, routes fall back to the old cookie session. That fails closed behind the BFF, but the misconfiguration goes unnoticed.
 - `EXPECTED_AUDIENCE` defaults to `api://default`. Our Okta server issues `api://arad`.
-- [ ] Add a rule to the `Settings` validator: when `APP_TYPE=api` and `ENV!=local`, require `OKTA_ISSUER`, `OKTA_JWKS_URI` and `EXPECTED_AUDIENCE`, else refuse to start. This is the same pattern as R1.
+- [x] Add a rule to the `Settings` validator: when `APP_TYPE=api` and `ENV!=local`, require `OKTA_ISSUER`, `OKTA_JWKS_URI` and `EXPECTED_AUDIENCE`, else refuse to start. This is the same pattern as R1.
 - [ ] Once the old login is removed (C3), mount `FGAAuthMiddleware` unconditionally for the API pod, as HOV does.
+
+**Completed (2026-12-17):**
+- `api/core/settings.py`: added startup rule in `Settings._check_auth_mode` requiring `OKTA_ISSUER`, `OKTA_JWKS_URI`, and `EXPECTED_AUDIENCE` when `APP_TYPE == "api"` and `env != "local"`.
+- `api/tests/test_core.py`: added `test_api_requires_jwt_settings_outside_local`; updated non-local `APP_TYPE=api` test fixtures in `tests/shared/test_jwt_validator.py` and `tests/test_auth.py`; verified `arad-live-monitor` `a2_jwt_guard` (`fixed: true`). *(Unconditional `FGAAuthMiddleware` mount remains for `auth_compat.py` removal under C3/A4.)*
 
 ### A3. An unreachable JWKS endpoint must give 503, not 401 (accepted; Vishal to do)
 - **Found (probe):** with the JWKS URL unreachable, `validate()` raised `JWTValidationError`, which became **401**.

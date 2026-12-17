@@ -902,6 +902,39 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "a2_jwt_guard":
+        from pydantic import ValidationError
+
+        from core.settings import CommonSettings, Settings
+
+        refused = False
+        err_msg = ""
+        try:
+            Settings(
+                _env_file=None,
+                APP_TYPE="api",
+                env="prod",
+                auth_mode="oidc",
+                common=CommonSettings(OKTA_ISSUER="", OKTA_JWKS_URI="", EXPECTED_AUDIENCE=""),
+            )
+        except ValidationError as exc:
+            refused = True
+            err_msg = str(exc.errors()[0]["msg"])
+        return {
+            "status": 200,
+            "via": "live-a2-probe",
+            "data": {
+                "review_item": "A2 — API pod must refuse to start outside local without JWT settings",
+                "refuses_non_local_api_without_jwt_settings": refused,
+                "validation_error": err_msg or None,
+                "fixed": refused,
+                "verdict": (
+                    "FIXED: Settings(_env_file=None, APP_TYPE='api', env='prod') refuses missing JWT settings"
+                    if refused
+                    else "GAP DETECTED: APP_TYPE='api' outside local starts with empty OKTA_ISSUER/OKTA_JWKS_URI"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

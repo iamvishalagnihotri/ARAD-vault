@@ -213,3 +213,31 @@ api/
 >   - `api/tests/conftest.py` & `api/tests/shared/test_jwt_validator.py`: removed `"groups"` from `make_test_jwt()` and fake access token claims, asserting `is_platform_admin is False`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** `A1: Admin Bypass` -> `"fga_middleware_uses_groups_bypass": false`, `"conftest_make_test_jwt_has_groups": false`, `"test_jwt_validator_has_groups": false`, `"fixed": true`, `"verdict": "FIXED: groups-based is_platform_admin removed; admins pass Gate 1 on scopes alone"`.
 > - **Vault Records:** Checked off `A1` checkboxes (`- [x]`, keeping Stage 5 OpenFGA item open) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A1` under `## Review` in `Stage 04`.
+
+### `A2` — API Pod Must Refuse to Start Without Its JWT Settings (`done`; unconditional mount awaits `C3`/`A4`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **A2** (`API pod must refuse to start without its JWT settings`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/core/settings.py :: _check_auth_mode()` (`lines 100–110`) did not require `OKTA_ISSUER`, `OKTA_JWKS_URI`, or `EXPECTED_AUDIENCE` when `APP_TYPE=api` and `env != "local"`, allowing a misconfigured API pod to start without `FGAAuthMiddleware`.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `a2_jwt_guard` probe to `arad-live-monitor/server.py` and **`A2: JWT Guard`** button + **`7. A2 JWT Guard`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"refuses_non_local_api_without_jwt_settings": false`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Add the startup validator rule in `Settings._check_auth_mode()` requiring `OKTA_ISSUER`, `OKTA_JWKS_URI`, and `EXPECTED_AUDIENCE` for `APP_TYPE=api` when `env != "local"`, and add a test in `tests/test_core.py`. *(Keep unconditional `FGAAuthMiddleware` mount for `auth_compat.py` removal under C3/A4.)*
+
+#### Turn 2 · Approval, Implementation & Verification (`A2`)
+> [!quote] Prompt
+> Approve **A2** Turn 2: add the non-local API JWT startup guard, add test, verify in `arad-live-monitor`, check off `A2` validator box in `B2 Review`, log in `Stage 04`, and commit **A2**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/core/settings.py` <span class="src-ref" title="api/core/settings.py :: Settings._check_auth_mode()">&lt;/&gt;</span>: added non-local `APP_TYPE == "api"` check requiring `OKTA_ISSUER`, `OKTA_JWKS_URI`, and `EXPECTED_AUDIENCE`.
+>   - `api/tests/test_core.py`: added `test_api_requires_jwt_settings_outside_local`; updated non-local `APP_TYPE=api` fixtures in `tests/shared/test_jwt_validator.py` and `tests/test_auth.py`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:5175` and ran `A2: JWT Guard` -> `"refuses_non_local_api_without_jwt_settings": true`, `"validation_error": "Value error, APP_TYPE=api outside local env needs JWT settings: set OKTA_ISSUER, OKTA_JWKS_URI, and EXPECTED_AUDIENCE"`, `"fixed": true`.
+> - **Vault Records:** Checked off `A2` validator checkbox (`- [x]`, keeping unconditional mount open for C3/A4) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A2` under `## Review` in `Stage 04`.
