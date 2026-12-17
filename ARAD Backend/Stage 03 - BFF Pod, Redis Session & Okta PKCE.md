@@ -453,3 +453,37 @@ api/
 >   - `ARAD Review/B2 Review - Decisions for Vishal (Stages 3–4).md`: marked `R5` done.
 >   - `Stage 03 - BFF Pod, Redis Session & Okta PKCE.md`: logged `### R5` under `## Review`.
 > - **Repo State:** No code/Terraform edits in `ARAD-Control-Plane-Rework` (`dev-vishal` remains clean); committed `R5` in `ARAD vault`.
+
+### `R6` — Request `groups`; Refuse Users with No ARAD Role (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R6** (`Request groups; refuse users with no ARAD role`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - **R6a (`api/bff/service.py` `lines 40–47`):** `_BASE_SCOPES` omitted `"groups"`, so `/auth/login` never requested `"groups"` and Okta's `okta_auth_server_claim.groups` never emitted `ARAD-*` groups into the ID token.
+> - **R6b (`api/bff/controller.py` `lines 176–177, 264` & `api/bff/models.py` `line 20`):** `callback()` fell back to `"developer"` when `role_from_groups(groups)` returned `None`, `me()` defaulted `session.get("role", "developer")`, and `MeResponse.role` defaulted to `"developer"`.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r6_groups_and_role` probe to `arad-live-monitor/server.py` and **`R6: Groups & 403`** button + **`0f. R6 Groups/403`** step in `index.html`.
+> - Live probe output before fix: `"groups_in_base_scopes": false`, `"groups_in_scopes_for_role_none": false`, `"controller_has_developer_fallback": true`, `"me_response_role_default": "developer"`, `"fixed": false`, `"verdict": "GAP DETECTED: 'groups' not requested in _BASE_SCOPES and callback/me fall back to 'developer'"`.
+>
+> **3. Single Best Recommended Solution:**
+> - Add `"groups"` to `_BASE_SCOPES` in `api/bff/service.py`; in `callback()`, when `mapped_role is None`, delete pre-login tokens/session and return `403` `{"detail": "No ARAD role assigned"}`; remove `"developer"` defaults from `me()` and `MeResponse.role`.
+
+#### Turn 2 · Approval, Implementation & Verification (`R6`)
+> [!quote] Prompt
+> Approve **R6** Turn 2: implement the `"groups"` scope and `403` guard, update tests, verify in `arad-live-monitor`, log in `Stage 03` & `B2 Review`, and commit **R6**.
+
+> [!abstract]- Response (Full Details)
+> - **Code Changes (`dev-vishal`):**
+>   - `api/bff/service.py` <span class="src-ref" title="api/bff/service.py :: _BASE_SCOPES">&lt;/&gt;</span>: added `"groups"` to `_BASE_SCOPES`.
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: callback(), me()">&lt;/&gt;</span>: `callback()` now calls `await service.delete_token(session_id)`, `session.destroy()`, and returns `JSONResponse(status_code=403, content={"detail": "No ARAD role assigned"})` when `mapped_role is None`; `me()` passes `role=session.get("role")`.
+>   - `api/bff/models.py` <span class="src-ref" title="api/bff/models.py :: MeResponse">&lt;/&gt;</span>: changed `MeResponse.role` default from `"developer"` to `None`.
+> - **Tests Updated & Added:**
+>   - `api/tests/bff/test_controller.py`: added `test_bff_login_requests_groups_and_refuses_no_arad_role_with_403`; updated `test_bff_proxy_strips_spoofed_headers_and_injects_bearer` mock `id_token` to include `"groups": ["ARAD-Developer"]`.
+>   - `api/tests/bff/test_csrf.py`: updated `_login_bff_client` mock `id_token` to include `"groups": ["ARAD-Developer"]`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R6: Groups & 403` -> `"groups_in_base_scopes": true`, `"groups_in_scopes_for_role_none": true`, `"controller_has_developer_fallback": false`, `"me_response_role_default": null`, `"fixed": true`, `"verdict": "FIXED: 'groups' requested at login and unassigned users refused with 403"`.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`571 passed, 6 skipped`**).
+> - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R6` under `## Review` in `Stage 03`.

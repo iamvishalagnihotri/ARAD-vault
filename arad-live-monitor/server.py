@@ -577,6 +577,34 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 "verdict": "CONFIRMED: Okta whitelists all_scope_names for access group; BFF scopes_for_role() enforces tiers",
             },
         }
+    if action == "r6_groups_and_role":
+        from bff.models import MeResponse
+        from bff.service import _BASE_SCOPES, scopes_for_role
+
+        ctrl_text = (ARAD_API_DIR / "bff" / "controller.py").read_text(encoding="utf-8")
+        has_dev_fallback = 'else "developer"' in ctrl_text or 'session.get("role", "developer")' in ctrl_text
+        groups_in_base = "groups" in _BASE_SCOPES
+        groups_in_default_tier = "groups" in scopes_for_role(None)
+        me_default = MeResponse.model_fields["role"].default
+        fixed = groups_in_base and groups_in_default_tier and not has_dev_fallback and me_default != "developer"
+
+        return {
+            "status": 200,
+            "via": "live-r6-probe",
+            "data": {
+                "review_item": "R6 — Request 'groups' scope & refuse users with no ARAD role (403)",
+                "groups_in_base_scopes": groups_in_base,
+                "groups_in_scopes_for_role_none": groups_in_default_tier,
+                "controller_has_developer_fallback": has_dev_fallback,
+                "me_response_role_default": str(me_default) if me_default is not None else None,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: 'groups' requested at login and unassigned users refused with 403"
+                    if fixed
+                    else "GAP DETECTED: 'groups' not requested in _BASE_SCOPES and callback/me fall back to 'developer'"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

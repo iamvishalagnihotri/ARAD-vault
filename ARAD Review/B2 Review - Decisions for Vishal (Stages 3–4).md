@@ -205,7 +205,7 @@ policy rules per group for `:admin` and `audit:read`" and say that tiering is do
 
 The end-to-end flow behind R6, R8 and R9 is in `B2_LOGIN_FLOW.md` (same folder).
 
-### R6. Request `groups`; refuse users with no ARAD role (accepted; Vishal to do)
+### R6. Request `groups`; refuse users with no ARAD role (done)
 
 **Problem.** Okta adds the user's `ARAD-*` groups to the ID token only when the `groups` scope is
 requested (`infra/terraform/okta/arad_portal.tf`, `okta_auth_server_claim.groups`). The BFF never
@@ -221,6 +221,12 @@ signed-in user with no ARAD role is let in.
   including the `role` default in `/auth/me`.
 - Tests: an admin's groups give admin scopes after the top-up; the "outsider" test account
   (in the access group, no role group) gets 403.
+
+**Completed (2026-12-17):**
+- `api/bff/service.py`: added `"groups"` to `_BASE_SCOPES`.
+- `api/bff/controller.py`: `callback()` now destroys pre-login session/tokens and returns `403` `{"detail": "No ARAD role assigned"}` when `role_from_groups(groups)` is `None`; `me()` uses `role=session.get("role")`.
+- `api/bff/models.py`: changed `MeResponse.role` default from `"developer"` to `None`.
+- `api/tests/bff/test_controller.py` & `test_csrf.py`: added `test_bff_login_requests_groups_and_refuses_no_arad_role_with_403` and updated test fixtures to pass `"groups": ["ARAD-Developer"]`; verified `arad-live-monitor` `r6_groups_and_role` (`fixed: true`).
 
 ### R8. Put Okta users into the `users` table at login (accepted; Vishal to do)
 

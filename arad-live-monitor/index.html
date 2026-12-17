@@ -322,6 +322,7 @@ pre{
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r3_session_fixation', 'R3: Session Fixation Probe', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-fingerprint" style="color:var(--c-support)"></i> R3: Session Fixation</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r4_scope_drift', 'R4: Okta Scope Drift Check', ['n-bff','n-okta','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-tags" style="color:var(--c-okta)"></i> R4: Scope Drift</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r5_scope_tiering', 'R5: BFF Role Scope Tiering', ['n-bff','n-okta'], ['f-bff-plat']))"><i class="fa-solid fa-layer-group" style="color:var(--c-bff)"></i> R5: Scope Tiering</button>
+        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r6_groups_and_role', 'R6: Groups Scope & 403 Guard', ['n-bff','n-okta','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-users-slash" style="color:var(--c-redis)"></i> R6: Groups &amp; 403</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('users', 'GET /auth/users', ['n-spa','n-bff','n-db'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-users" style="color:var(--c-client)"></i> GET /auth/users</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('dev_login', 'POST /auth/dev-login', ['n-user','n-spa','n-bff','n-redis','n-db'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Dev Login</button>
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-bff)"></i> GET /auth/me</button>
@@ -492,6 +493,7 @@ const STAGE_FLOWS = {
         { label: "0c. R3 Fixation", fn: () => runAction("r3_session_fixation", "R3: Session Fixation Probe", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
         { label: "0d. R4 Scopes", fn: () => runAction("r4_scope_drift", "R4: Okta Scope Drift Check", ["n-bff","n-okta","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
         { label: "0e. R5 Tiering", fn: () => runAction("r5_scope_tiering", "R5: BFF Role Scope Tiering", ["n-bff","n-okta"], ["f-bff-plat"]) },
+        { label: "0f. R6 Groups/403", fn: () => runAction("r6_groups_and_role", "R6: Groups Scope & 403 Guard", ["n-bff","n-okta","n-redis"], ["f-bff-plat"]) },
         { label: "1. Ping Stack", fn: () => pingStatus() },
         { label: "2. Load Users", fn: () => runAction("users", "GET /auth/users", ["n-spa","n-bff","n-db"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-sup"]) },
         { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
