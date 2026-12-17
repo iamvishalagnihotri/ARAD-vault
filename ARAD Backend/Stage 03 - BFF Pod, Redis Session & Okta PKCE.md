@@ -692,3 +692,30 @@ api/
 >   - `api/tests/bff/test_controller.py`: added `test_bff_proxy_drops_upstream_set_cookie_header`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `C4: Drop Set-Cookie` -> `"response_dropped_headers": ["connection", "content-encoding", "set-cookie", "transfer-encoding"]`, `"drops_set_cookie": true`, `"fixed": true`, `"verdict": "FIXED: 'set-cookie' is stripped in _RESPONSE_DROPPED_HEADERS"`.
 > - **Vault Records:** Checked off `C4` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C4` under `## Review` in `Stage 03`.
+
+### `C5` — Test Fakes Must Look Like Real Okta Tokens (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **C5** (`Test fakes must look like real Okta tokens`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/tests/bff/test_controller.py` (`line 81`): `test_bff_pkce_login_callback_me_and_logout` still included `"groups"` inside the fake `access_token` (`_make_jwt({"sub": "u-1", "groups": ["ARAD-Platform-Admin"]})`), whereas real Okta emits `groups` only in `id_token`. (The `403` no-group test was already added in **R6**.)
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `c5_fake_tokens` probe to `arad-live-monitor/server.py` and **`C5: Fake Tokens`** button + **`0n. C5 Fake Tokens`** step in `index.html`.
+> - Live probe output before fix: `"fake_access_tokens_with_groups": ["line 81: ..."]`, `"has_403_no_group_test": true`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Remove `"groups"` from the fake `access_token` in `api/tests/bff/test_controller.py` (`line 81`) so `groups` lives only on `id_token`.
+
+#### Turn 2 · Approval, Implementation & Verification (`C5`)
+> [!quote] Prompt
+> Approve **C5** Turn 2: remove `"groups"` from fake `access_token`, verify tests & `arad-live-monitor`, check off `C5` boxes in `B2 Review`, log in `Stage 03`, and commit **C5**.
+
+> [!abstract]- Response (Full Details)
+> - **Test Change (`dev-vishal`):** `api/tests/bff/test_controller.py` (`line 81`) updated to `"access_token": _make_jwt({"sub": "u-1"})`.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/bff/ -q` (**`31 passed`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** `C5: Fake Tokens` -> `"fake_access_tokens_with_groups": []`, `"has_403_no_group_test": true`, `"fixed": true`, `"verdict": "FIXED: no fake access_token contains groups & 403 no-group test present"`.
+> - **Vault Records:** Checked off `C5` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C5` under `## Review` in `Stage 03`.

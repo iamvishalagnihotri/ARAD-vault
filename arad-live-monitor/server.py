@@ -848,6 +848,31 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "c5_fake_tokens":
+        tc_path = ARAD_API_DIR / "tests" / "bff" / "test_controller.py"
+        lines = tc_path.read_text(encoding="utf-8").splitlines()
+        hits = [
+            f"line {idx}: {line.strip()}"
+            for idx, line in enumerate(lines, start=1)
+            if '"access_token"' in line and '"groups"' in line
+        ]
+        has_403_test = any("refuses_no_arad_role_with_403" in line for line in lines)
+        fixed = len(hits) == 0 and has_403_test
+        return {
+            "status": 200,
+            "via": "live-c5-probe",
+            "data": {
+                "review_item": "C5 — Test fakes must look like real Okta tokens (no groups in access_token)",
+                "fake_access_tokens_with_groups": hits,
+                "has_403_no_group_test": has_403_test,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: no fake access_token contains groups & 403 no-group test present"
+                    if fixed
+                    else f"GAP DETECTED: fake access_token still has groups ({hits})"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

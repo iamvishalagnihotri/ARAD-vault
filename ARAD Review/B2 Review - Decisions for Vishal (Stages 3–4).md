@@ -362,10 +362,13 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 - `api/bff/controller.py`: added `"set-cookie"` to `_RESPONSE_DROPPED_HEADERS`.
 - `api/tests/bff/test_controller.py`: added `test_bff_proxy_drops_upstream_set_cookie_header`; verified `arad-live-monitor` `c4_drop_set_cookie` (`drops_set_cookie: true`, `fixed: true`).
 
-### C5. Test fakes must look like real Okta tokens (accepted; do with R6)
+### C5. Test fakes must look like real Okta tokens (done)
 - **Found:** the fake access tokens in `tests/bff/test_controller.py` include `groups`, but real Okta puts groups only in the ID token. The proxy test logs in a user with **no groups**, who becomes `developer` with 15 scopes, and treats that as success. So the tests hide break 2.
-- [ ] Remove `groups` from fake access tokens.
-- [ ] Add a test that a user with no ARAD group is refused (403), as part of R6.
+- [x] Remove `groups` from fake access tokens.
+- [x] Add a test that a user with no ARAD group is refused (403), as part of R6.
+
+**Completed (2026-12-17):**
+- `api/tests/bff/test_controller.py`: removed `"groups"` from the fake `access_token` in `test_bff_pkce_login_callback_me_and_logout` (keeping `"groups"` only in `id_token`; the 403 no-group test was added in R6); verified `ruff`, `31 passed` in `tests/bff/`, and `arad-live-monitor` `c5_fake_tokens` (`fixed: true`).
 
 ### Smaller note from 3C
 - `/auth/users` and `/auth/dev-login` call `make_engine()` on every request, which creates a new connection pool each time ([bff/controller.py:280, 291](api/bff/controller.py#L280)). This is local-only, but should reuse a single engine.
