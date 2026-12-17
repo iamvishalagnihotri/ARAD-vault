@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import sys
 import time
@@ -25,25 +24,6 @@ API_URL = "http://127.0.0.1:8000"
 REDIS_URL = "redis://127.0.0.1:6379/0"
 SESSION_SECRET = "local-dev-secret"
 HERE = Path(__file__).resolve().parent
-
-
-def _load_local_env() -> None:
-    """Load git-ignored monitor .env without overwriting explicit process env vars."""
-    env_file = HERE / ".env"
-    if not env_file.exists():
-        return
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, val = line.split("=", 1)
-        key = key.strip()
-        val = val.strip().strip('"').strip("'")
-        if key and val and key not in os.environ:
-            os.environ[key] = val
-
-
-_load_local_env()
 
 if str(ARAD_API_DIR) not in sys.path:
     sys.path.insert(0, str(ARAD_API_DIR))
@@ -1804,12 +1784,22 @@ async def live_preview() -> dict[str, Any]:
         },
         "lp-fga": {
             "title": "OpenFGA Gate 2 (Stage 5 ReBAC)",
-            "stage": "Stage 5 (Planned)",
-            "tech": "OpenFGA Tuple Store (Fine-Grained Resource AuthZ)",
-            "status": "PLANNED",
+            "stage": "Stage 5 (Active)",
+            "tech": "OpenFGA SDK + Redis 60s Cache + fga/model/*.fga",
+            "status": (
+                "ACTIVE"
+                if (api_8000.get("online") and (s.common.OPENFGA_STORE_ID or s.env == "local"))
+                else "OFFLINE"
+            ),
             "live_condition": {
                 "gate_1_scope_check": "ACTIVE",
-                "gate_2_openfga": "STAGE 5 (not yet enabled; admins pass Gate 1 via arad.* scopes)",
+                "gate_2_openfga": (
+                    f"ACTIVE (OpenFGA Server: {s.common.OPENFGA_API_URL})"
+                    if s.common.OPENFGA_STORE_ID
+                    else "ACTIVE (Local InMemoryFGABackend · ENV=local)"
+                ),
+                "openfga_store_id_set": bool(s.common.OPENFGA_STORE_ID),
+                "cache_ttl_seconds": s.common.OPENFGA_CACHE_TTL_SECONDS,
             },
             "recent_history": [],
         },
