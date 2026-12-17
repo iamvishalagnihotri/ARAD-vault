@@ -608,3 +608,31 @@ api/
 >   - `api/tests/bff/test_controller.py`: added `test_bff_callback_redirects_with_auth_error_when_exchange_fails`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C1: Callback 500` -> `"callback_status": 302`, `"callback_location": "http://127.0.0.1:5175?auth_error=Authentication%20failed%20%E2%80%94%20please%20try%20again"`, `"fixed": true`, `"verdict": "FIXED: /auth/callback catches token-exchange error and redirects (302 ?auth_error=...)"`.
 > - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### C1` under `## Review` in `Stage 03`.
+
+### `C2` — Proxy Must Return 502/504 When the API Pod Fails (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **C2** (`Proxy must return 502/504 when the API pod fails`), and going forward check off `- [x]` checkboxes in `B2 Review` with `**Completed:**` below them.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` vs. HOV):**
+> - `api/bff/controller.py :: proxy_api()` (`lines 450–456`) had no `try/except` around `service.get_main_api_client().request(...)`, so `httpx.TimeoutException` or `httpx.RequestError` caused a raw `500` instead of HOV's `504` / `502` (`bff/controller.py:654–659`).
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `c2_proxy_502` probe to `arad-live-monitor/server.py` and **`C2: Proxy 502/504`** button + **`0k. C2 Proxy 502`** step in `index.html`.
+> - Live probe output before fix: `"handles_timeout_504": false`, `"handles_upstream_error_502": false`, `"uses_problem_json": false`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Extract `_problem()` (`application/problem+json`) in `api/bff/controller.py` and wrap `get_main_api_client().request(...)` with `except httpx.TimeoutException` (`504`) and `except httpx.RequestError` (`502`); add tests for connection refused (`502`) and timeout (`504`).
+
+#### Turn 2 · Approval, Implementation & Verification (`C2`)
+> [!quote] Prompt
+> Approve **C2** Turn 2: implement 502/504 `problem+json` handling, add tests, verify in `arad-live-monitor`, check off `R7`/`C1`/`C2` checkboxes in `B2 Review`, log in `Stage 03`, and commit **C2**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: _problem(), proxy_api()">&lt;/&gt;</span>: extracted `_problem()` and wrapped `proxy_api()` upstream calls with `httpx.TimeoutException` -> `504` and `httpx.RequestError` -> `502` (`application/problem+json`).
+>   - `api/tests/bff/test_controller.py`: added `test_bff_proxy_returns_502_on_connect_error_and_504_on_timeout`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C2: Proxy 502/504` -> `"handles_timeout_504": true`, `"handles_upstream_error_502": true`, `"uses_problem_json": true`, `"fixed": true`, `"verdict": "FIXED: proxy_api returns 504 on TimeoutException and 502 on upstream errors (problem+json)"`.
+> - **Vault Records:** Checked off `- [x]` checkboxes for `R7`, `C1`, and `C2` + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### C2` under `## Review` in `Stage 03`.

@@ -284,17 +284,17 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 2. **If the silent top-up fails** (`login_required`, `interaction_required` or `consent_required`), send the user through a normal, visible Okta login. Don't keep the session, as today's code ([bff/controller.py:140-149](api/bff/controller.py#L140-L149)) and HOV both do. After this change the first-round token has no ARAD scopes, so a kept session would look logged in but every call would get 403.
 
 **To do (Vishal), best in the same change as R4 and R6:**
-- [ ] `bff/service.py`:
+- [x] `bff/service.py`:
   - split `_BASE_SCOPES` into a login list (the 5 scopes above) and per-role lists that include the `arad.*:read` scopes and `arad.notifications:write`;
   - `scopes_for_role(None)` returns only the login list.
-- [ ] `/auth/login` and the callback's top-up code need no change: the callback already tops up when the role's scopes are missing, so it will now do so for every role.
-- [ ] Change the top-up failure branch to start a full login (about 5 lines).
-- [ ] Tests:
+- [x] `/auth/login` and the callback's top-up code need no change: the callback already tops up when the role's scopes are missing, so it will now do so for every role.
+- [x] Change the top-up failure branch to start a full login (about 5 lines).
+- [x] Tests:
   - update the fake Okta grants in `tests/bff/test_controller.py` and `tests/conftest.py`;
   - add a test that a developer is topped up;
   - add a test that a user with no ARAD role is refused before any top-up;
   - add a test that a failed top-up leads to a full login.
-- [ ] Vault Stage 3 note: describe the two-step login and the temporary `groups` deviation.
+- [x] Vault Stage 3 note: describe the two-step login and the temporary `groups` deviation.
 
 **Completed (2026-12-17):**
 - `api/bff/service.py`: split `_BASE_SCOPES` into `_LOGIN_SCOPES = ("openid", "profile", "email", "offline_access", "groups")` (temporary `"groups"` until B3/B4 OpenFGA) and `_READ_SCOPES = BASE_ARAD_SCOPES`; `scopes_for_role(None)` returns only `_LOGIN_SCOPES`.
@@ -322,19 +322,23 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
 ### C1. Callback errors must return the user to the app, not a 500 (done)
 - **Found:** if Okta's token exchange fails, `/auth/callback` ([bff/controller.py:125-238](api/bff/controller.py#L125-L238)) returns a raw `500 Internal Server Error`.
 - **HOV:** wraps the whole callback in `try/except` and redirects to `<frontend>?auth_error=Authentication failed — please try again` (HOV `bff/controller.py:385-390`).
-- [ ] Copy HOV's wrapper, logging the error.
-- [ ] Add a test: token exchange raises, so the response is a 302 with `auth_error`.
+- [x] Copy HOV's wrapper, logging the error.
+- [x] Add a test: token exchange raises, so the response is a 302 with `auth_error`.
 
 **Completed (2026-12-17):**
 - `api/bff/controller.py`: wrapped `callback()` around `_handle_callback()` with `try/except Exception as exc:`, logging via `logger.exception(...)`, clearing `pkce`, and returning `302` to `{origin}?auth_error=Authentication%20failed%20%E2%80%94%20please%20try%20again`.
 - `api/tests/bff/test_controller.py`: added `test_bff_callback_redirects_with_auth_error_when_exchange_fails`; verified `arad-live-monitor` `c1_callback_500` (`callback_status: 302`, `fixed: true`).
 
-### C2. Proxy must return 502/504 when the API pod fails (accepted; Vishal to do)
+### C2. Proxy must return 502/504 when the API pod fails (done)
 - **Found:** if the API pod is unreachable, `proxy_api` ([bff/controller.py:327-367](api/bff/controller.py#L327-L367)) returns a 500.
 - **HOV:** returns **504** on `httpx.TimeoutException` and **502** on any other error (HOV `bff/controller.py:654-659`).
-- [ ] Copy HOV's two `except` blocks.
-- [ ] Use the problem+json shape we use everywhere else.
-- [ ] Add tests: connection refused gives 502; a timeout gives 504.
+- [x] Copy HOV's two `except` blocks.
+- [x] Use the problem+json shape we use everywhere else.
+- [x] Add tests: connection refused gives 502; a timeout gives 504.
+
+**Completed (2026-12-17):**
+- `api/bff/controller.py`: extracted `_problem()` (`application/problem+json`) and wrapped `get_main_api_client().request(...)` in `proxy_api()` with `except httpx.TimeoutException` -> `504` (`Gateway Timeout`) and `except httpx.RequestError` -> `502` (`Bad Gateway`).
+- `api/tests/bff/test_controller.py`: added `test_bff_proxy_returns_502_on_connect_error_and_504_on_timeout`; verified `arad-live-monitor` `c2_proxy_502` (`fixed: true`).
 
 ### C3. Proxy must not be able to leave `/v1` (accepted; Vishal to do)
 - **Found:** a logged-in browser requesting `/v1/..%2Fapi%2Fme` reaches the API pod's **`/api/me`**. `/v1/%2E%2E/docs` reached `/docs` the same way.

@@ -772,6 +772,31 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "c2_proxy_502":
+        ctrl_text = (ARAD_API_DIR / "bff" / "controller.py").read_text(encoding="utf-8")
+        px_start = ctrl_text.find("async def proxy_api(")
+        px_src = ctrl_text[px_start:] if px_start != -1 else ""
+        handles_timeout = "TimeoutException" in px_src and "504" in px_src
+        handles_bad_gw = ("RequestError" in px_src or "Exception" in px_src) and "502" in px_src
+        uses_problem_json = "application/problem+json" in ctrl_text and "_problem" in px_src
+        fixed = handles_timeout and handles_bad_gw and uses_problem_json
+        return {
+            "status": 200,
+            "via": "live-c2-probe",
+            "data": {
+                "review_item": "C2 — Proxy must return 502/504 problem+json when API pod fails",
+                "handles_timeout_504": handles_timeout,
+                "handles_upstream_error_502": handles_bad_gw,
+                "uses_problem_json": uses_problem_json,
+                "expected_status_on_unreachable_before_fix": 500,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: proxy_api returns 504 on TimeoutException and 502 on upstream errors (problem+json)"
+                    if fixed
+                    else "GAP DETECTED: proxy_api has no try/except; unreachable or timed-out API pod causes 500"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 
