@@ -605,6 +605,43 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "r8_user_sync":
+        ctrl_text = (ARAD_API_DIR / "bff" / "controller.py").read_text(encoding="utf-8")
+        cb_start = ctrl_text.find("async def callback(")
+        cb_end = ctrl_text.find("@router.get(\"/auth/me\"", cb_start)
+        cb_src = ctrl_text[cb_start:cb_end] if cb_start != -1 and cb_end != -1 else ""
+        upserts_user = (
+            "db.query(User)" in ctrl_text
+            and "db.add(" in ctrl_text
+            and "_sync_okta_user(" in cb_src
+        )
+        checks_active = "user.active" in ctrl_text and "Account is inactive" in cb_src
+        writes_audit = "audit.log(" in ctrl_text and '"okta"' in ctrl_text
+        users_count = _query_db("SELECT COUNT(*) AS cnt FROM users")[0]["cnt"] if ARAD_DB_PATH.exists() else 0
+        okta_audits = (
+            _query_db("SELECT COUNT(*) AS cnt FROM audit_log WHERE action = 'login' AND detail LIKE '%okta%'")[0]["cnt"]
+            if ARAD_DB_PATH.exists()
+            else 0
+        )
+        fixed = upserts_user and checks_active and writes_audit
+        return {
+            "status": 200,
+            "via": "live-r8-probe",
+            "data": {
+                "review_item": "R8 — Put Okta users into users table at login & audit login",
+                "callback_upserts_user": upserts_user,
+                "callback_checks_user_active": checks_active,
+                "callback_writes_okta_audit": writes_audit,
+                "db_users_count": users_count,
+                "db_okta_login_audits": okta_audits,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: BFF /auth/callback upserts Okta user + role, blocks inactive (403), and writes audit_log"
+                    if fixed
+                    else "GAP DETECTED: BFF /auth/callback never upserts Okta users into users table; real Okta users get 401 on API"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

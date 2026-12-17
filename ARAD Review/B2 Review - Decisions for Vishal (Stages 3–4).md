@@ -228,7 +228,7 @@ signed-in user with no ARAD role is let in.
 - `api/bff/models.py`: changed `MeResponse.role` default from `"developer"` to `None`.
 - `api/tests/bff/test_controller.py` & `test_csrf.py`: added `test_bff_login_requests_groups_and_refuses_no_arad_role_with_403` and updated test fixtures to pass `"groups": ["ARAD-Developer"]`; verified `arad-live-monitor` `r6_groups_and_role` (`fixed: true`).
 
-### R8. Put Okta users into the `users` table at login (accepted; Vishal to do)
+### R8. Put Okta users into the `users` table at login (done)
 
 **Problem.** The API pod looks up the caller by email in the `users` table (`services/auth/deps.py`,
 `current_user`) and takes the role from there, for `require_role` and `visible_apps`. The new BFF
@@ -245,6 +245,10 @@ until OpenFGA (B3/B4) replaces role checks.
   useful for demo data, but it doesn't replace this.
 - Tests: first login creates the user with the mapped role; a changed Okta group updates the role
   on the next login; an inactive user gets 403.
+
+**Completed (2026-12-17):**
+- `api/bff/controller.py`: added `_sync_okta_user(email, name, role, write_audit=...)` called from `callback()` to upsert `User` (`email`, `name`, `role`), block `not user.active` with `403` `{"detail": "Account is inactive"}` (destroying pre-login session/tokens), and write `audit.log(db, user.email, "login", "user", user.id, {"method": "okta"})` on initial login.
+- `api/tests/bff/test_controller.py`: added isolated per-test SQLite DB initialization in `_bff_test_app` plus `test_bff_callback_upserts_user_updates_role_audits_and_blocks_inactive`; verified `arad-live-monitor` `r8_user_sync` (`fixed: true`).
 
 ### R9. Dev login must send a real signed JWT (accepted; Vishal to do)
 

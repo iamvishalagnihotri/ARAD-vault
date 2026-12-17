@@ -487,3 +487,32 @@ api/
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R6: Groups & 403` -> `"groups_in_base_scopes": true`, `"groups_in_scopes_for_role_none": true`, `"controller_has_developer_fallback": false`, `"me_response_role_default": null`, `"fixed": true`, `"verdict": "FIXED: 'groups' requested at login and unassigned users refused with 403"`.
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`571 passed, 6 skipped`**).
 > - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R6` under `## Review` in `Stage 03`.
+
+### `R8` — Put Okta Users into the `users` Table at Login (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R8** (`Put Okta users into the users table at login`): inspect `dev-vishal` (`bff/controller.py`, `auth_compat.py`, `services/auth/deps.py`), add a live monitor check, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/services/auth/deps.py :: current_user()` (`lines 12–19`) looks up the caller by `email` in the `users` table and raises `401 Unknown or inactive user` when absent or inactive.
+> - `api/bff/controller.py :: callback()` (`lines 173–213`) only wrote to Redis and never upserted `User` or wrote `audit_log` (unlike legacy `api/api/control_plane/auth_compat.py` `lines 50–59`), causing real Okta users to fail with `401`, stale DB roles on Okta group changes, and missing `active` checks.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r8_user_sync` probe to `arad-live-monitor/server.py` and **`R8: Okta User Sync`** button + **`0g. R8 User Sync`** step in `index.html`.
+> - Live probe output before fix: `"callback_upserts_user": false`, `"callback_checks_user_active": false`, `"callback_writes_okta_audit": false`, `"fixed": false`, `"verdict": "GAP DETECTED: BFF /auth/callback never upserts Okta users into users table; real Okta users get 401 on API"`.
+>
+> **3. Single Best Recommended Solution:**
+> - Add `_sync_okta_user(email, name, role, write_audit=...)` in `api/bff/controller.py` called from `callback()` to upsert `User` (`email`, `name`, `role`), block `not user.active` with `403` `{"detail": "Account is inactive"}` before persisting Redis tokens/session, and write `audit.log(db, user.email, "login", "user", user.id, {"method": "okta"})` on initial login.
+
+#### Turn 2 · Approval, Implementation & Verification (`R8`)
+> [!quote] Prompt
+> Approve **R8** Turn 2: implement Okta user upsert, active check, and audit logging, add tests, verify in `arad-live-monitor`, log in `B2 Review` & `Stage 03`, and commit **R8**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: _sync_okta_user(), callback()">&lt;/&gt;</span>: added `_sync_okta_user()` and invoked it inside `callback()` (rejecting missing email or `not user.active` with `403` and destroying pre-login session/tokens, while skipping duplicate audit rows on silent `scope_topup`).
+>   - `api/tests/bff/test_controller.py`: initialized isolated per-test SQLite DB in `_bff_test_app` and added `test_bff_callback_upserts_user_updates_role_audits_and_blocks_inactive`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R8: Okta User Sync` -> `"callback_upserts_user": true`, `"callback_checks_user_active": true`, `"callback_writes_okta_audit": true`, `"fixed": true`, `"verdict": "FIXED: BFF /auth/callback upserts Okta user + role, blocks inactive (403), and writes audit_log"`.
+> - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### R8` under `## Review` in `Stage 03`.
