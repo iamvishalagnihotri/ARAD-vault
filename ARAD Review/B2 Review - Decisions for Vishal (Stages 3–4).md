@@ -445,12 +445,17 @@ Tests: `tests/shared/test_scope_validator.py`, 3 passed.
 
 Still applies: R4 (rename the catalog to `arad.*`) and A1 (the admin bypass depends on groups).
 
-### G1. Remove the local-dev bridge that skips Gate 1 (accepted; do with R9)
+### G1. Remove the local-dev bridge that skips Gate 1 (done)
 - **Found:** when there is no `user_access` and a dev cookie session exists (`AUTH_MODE=dev`, `ENV=local`), `require_scope` returns success **without checking any scope** ([services/auth/scope_validator.py:49-57](api/services/auth/scope_validator.py#L49-L57)).
 - The comment says it is temporary until 4C cuts the tests to JWT. That has happened, but the bridge remains.
 - **Effect:** local dev never exercises Gate 1. For example, leadership can POST to `cost:write` routes locally but not in production.
-- [ ] Delete the bridge once dev login sends a real signed JWT (R9).
-- [ ] Add a test: a dev-cookie request without a token gets 401.
+- [x] Delete the bridge once dev login sends a real signed JWT (R9).
+- [x] Add a test: a dev-cookie request without a token gets 401.
+
+**Completed (2026-12-17):**
+- `api/services/auth/scope_validator.py`: deleted the temporary Stage 4B dev-cookie bridge and unused `get_settings` import so missing `user_access` always raises `401`.
+- `api/core/middleware.py`: mounted `FGAAuthMiddleware` when `cfg.common.OKTA_JWKS_URI or (cfg.env == "local" and cfg.auth_mode == "dev")` so local-dev `:8000` validates R9's signed dev JWTs and rejects cookie-only `/v1/*` requests with `401`.
+- `api/tests/shared/test_scope_validator.py`: added `test_dev_cookie_without_jwt_gets_401`; verified `arad-live-monitor` `g1_dev_bridge` (`401`, `fixed: true`) and `r9_dev_jwt` (`proxy_v1_inventory_status: 200`, `fixed: true`).
 
 ### G2. `data_owner` gets reads plus `governance:write` only (accepted; Vishal to do)
 - **Found:** `scopes_for_role` gives `data_owner` every write scope (inventory, scanning, governance, cost) ([bff/service.py:111-112](api/bff/service.py#L111-L112)). The scope doc does not list `data_owner`.

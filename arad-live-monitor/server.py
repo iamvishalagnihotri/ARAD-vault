@@ -978,6 +978,44 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "g1_dev_bridge":
+        from starlette.requests import Request as StarletteRequest
+
+        from services.auth.scope_validator import require_scope
+
+        checker = require_scope(["arad.inventory:admin"])
+        fake_req = StarletteRequest(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/v1/inventory/admin/sync",
+                "headers": [],
+                "session": {"user": {"email": "maya.developer@example.com"}},
+            }
+        )
+        status_code = 200
+        detail = "bypassed Gate 1 via session cookie"
+        try:
+            checker(fake_req)
+        except HTTPException as exc:
+            status_code = exc.status_code
+            detail = exc.detail
+        fixed = status_code == 401
+        return {
+            "status": 200,
+            "via": "live-g1-probe",
+            "data": {
+                "review_item": "G1 — Remove local-dev bridge that skips Gate 1",
+                "dev_cookie_without_jwt_status": status_code,
+                "detail": detail,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: dev-cookie request without JWT returns 401"
+                    if fixed
+                    else "GAP DETECTED: dev-cookie session bypassed require_scope(['arad.inventory:admin']) without a JWT"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

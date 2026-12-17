@@ -271,3 +271,34 @@ api/
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/shared/ -q` (**`7 passed`**).
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:5175` and ran `A3: JWKS 503` -> `"exception_raised": "JWKSUnavailableError"`, `"middleware_http_status": 503`, `"fixed": true`, `"verdict": "FIXED: unreachable JWKS raises JWKSUnavailableError (503 Retry-After: 1)"`.
 > - **Vault Records:** Checked off `A3` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A3` under `## Review` in `Stage 04`.
+
+### `G1` — Remove the Local-Dev Bridge That Skips Gate 1 (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **G1** (`Remove the local-dev bridge that skips Gate 1`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/services/auth/scope_validator.py` (`lines 55–62`) still had the temporary Stage 4B dev-cookie bridge (`if cfg.auth_mode == "dev" and cfg.env == "local" and request.scope.get("session", {}).get("user"):`), allowing cookie-only local-dev requests to bypass `require_scope()` without a JWT.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `g1_dev_bridge` probe to `arad-live-monitor/server.py` and **`G1: Dev Bridge`** button + **`9. G1 Dev Bridge`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"dev_cookie_without_jwt_status": 200`, `"detail": "bypassed Gate 1 via session cookie"`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Delete the dev-cookie bridge in `services/auth/scope_validator.py`, mount `FGAAuthMiddleware` in `core/middleware.py` when `cfg.common.OKTA_JWKS_URI or (cfg.env == "local" and cfg.auth_mode == "dev")`, and add a test verifying a dev-cookie request without a JWT returns `401`.
+
+#### Turn 2 · Approval, Implementation & Verification (`G1`)
+> [!quote] Prompt
+> Approve **G1** Turn 2: remove the dev-cookie Gate 1 bridge, wire local-dev `FGAAuthMiddleware`, add test, verify `G1` & `R9` live in `arad-live-monitor`, check off `G1` boxes in `B2 Review`, log in `Stage 04`, and commit **G1**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/services/auth/scope_validator.py` <span class="src-ref" title="api/services/auth/scope_validator.py :: require_scope()">&lt;/&gt;</span>: deleted temporary Stage 4B dev-cookie bridge and unused `get_settings` import.
+>   - `api/core/middleware.py` <span class="src-ref" title="api/core/middleware.py :: setup_middlewares()">&lt;/&gt;</span>: mounted `FGAAuthMiddleware` when `cfg.common.OKTA_JWKS_URI or (cfg.env == "local" and cfg.auth_mode == "dev")`.
+>   - `api/tests/shared/test_scope_validator.py`: added `test_dev_cookie_without_jwt_gets_401`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000` & `:5175` and verified:
+>   - `G1: Dev Bridge` -> `"dev_cookie_without_jwt_status": 401`, `"detail": "Missing authentication context"`, `"fixed": true`.
+>   - `R9: Dev JWT` -> `"proxy_v1_inventory_status": 200`, `"fixed": true` (full `:8001` → `:8000` local dev-JWT path now succeeds!).
+> - **Vault Records:** Checked off `G1` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G1` under `## Review` in `Stage 04`.
