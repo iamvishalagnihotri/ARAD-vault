@@ -180,3 +180,36 @@ api/
 >   - Cut over `api/tests/conftest.py`, `api/tests/test_contract.py`, and `test_{auth,cost,portfolio,promotion_routes,registry,scanning,tiering}.py` to ephemeral in-process `RS256` JWTs (`make_test_jwt`, `apply_test_jwt_settings`, `login_as`, `_mock_test_jwks`), and added `api/tests/bff/test_csrf.py` (`8` tests).
 > - Verified `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), and `uv run pytest -ra` (**`566 passed, 6 skipped in 73.87s`**).
 > - Stage 4 (`4A`–`4C`) is now **100% complete**. Next up: **Stage 5** (`B3`, `B4`, `B9` — OpenFGA model, ARAD tuple wiring, and Okta manager sync).
+
+---
+
+## Review
+
+### `A1` — Remove the Groups-Based Platform-Admin Bypass Until Stage 5 (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **A1** (`Remove the groups-based platform-admin bypass until Stage 5`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/services/auth/fga_auth_middleware.py` (`lines 124–136`) derived `is_platform_admin` from `payload.get("groups")` in the access token (always empty with real Okta tokens, where `groups` is ID-token-only).
+> - `api/tests/conftest.py :: make_test_jwt()` (`lines 42–64`) and `api/tests/shared/test_jwt_validator.py` (`line 154`) injected `"groups"` into fake access tokens.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `a1_admin_bypass` probe to `arad-live-monitor/server.py` and **`A1: Admin Bypass`** button + **`6. A1 Admin Bypass`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"fga_middleware_uses_groups_bypass": true`, `"conftest_make_test_jwt_has_groups": true`, `"test_jwt_validator_has_groups": true`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Remove `normalized_groups` / `OKTA_GROUP_TO_ROLE` from `fga_auth_middleware.py` and set `"is_platform_admin": False` until Stage 5 (OpenFGA), letting admins pass Gate 1 on `:admin` scopes alone; remove `"groups"` from fake access tokens in `tests/conftest.py` and `tests/shared/test_jwt_validator.py`.
+
+#### Turn 2 · Approval, Implementation & Verification (`A1`)
+> [!quote] Prompt
+> Approve **A1** Turn 2: remove groups-based `is_platform_admin` and fake access-token `groups`, verify tests & `arad-live-monitor`, check off `A1` boxes in `B2 Review`, log in `Stage 04`, and commit **A1**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/services/auth/fga_auth_middleware.py` <span class="src-ref" title="api/services/auth/fga_auth_middleware.py :: FGAAuthMiddleware.dispatch()">&lt;/&gt;</span>: removed `OKTA_GROUP_TO_ROLE` / `normalized_groups`; set `"is_platform_admin": False` and `"groups": []` until Stage 5.
+>   - `api/tests/conftest.py` & `api/tests/shared/test_jwt_validator.py`: removed `"groups"` from `make_test_jwt()` and fake access token claims, asserting `is_platform_admin is False`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** `A1: Admin Bypass` -> `"fga_middleware_uses_groups_bypass": false`, `"conftest_make_test_jwt_has_groups": false`, `"test_jwt_validator_has_groups": false`, `"fixed": true`, `"verdict": "FIXED: groups-based is_platform_admin removed; admins pass Gate 1 on scopes alone"`.
+> - **Vault Records:** Checked off `A1` checkboxes (`- [x]`, keeping Stage 5 OpenFGA item open) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A1` under `## Review` in `Stage 04`.

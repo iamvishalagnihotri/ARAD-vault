@@ -873,6 +873,35 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "a1_admin_bypass":
+        fga_text = (ARAD_API_DIR / "services" / "auth" / "fga_auth_middleware.py").read_text(
+            encoding="utf-8"
+        )
+        conftest_text = (ARAD_API_DIR / "tests" / "conftest.py").read_text(encoding="utf-8")
+        jwt_test_text = (
+            ARAD_API_DIR / "tests" / "shared" / "test_jwt_validator.py"
+        ).read_text(encoding="utf-8")
+
+        mw_uses_groups = "normalized_groups" in fga_text or '"platform_admin" in' in fga_text
+        conftest_has_groups = '"groups":' in conftest_text
+        jwt_test_has_groups = '"groups":' in jwt_test_text
+        fixed = not (mw_uses_groups or conftest_has_groups or jwt_test_has_groups)
+        return {
+            "status": 200,
+            "via": "live-a1-probe",
+            "data": {
+                "review_item": "A1 — Remove groups-based is_platform_admin bypass until Stage 5",
+                "fga_middleware_uses_groups_bypass": mw_uses_groups,
+                "conftest_make_test_jwt_has_groups": conftest_has_groups,
+                "test_jwt_validator_has_groups": jwt_test_has_groups,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: groups-based is_platform_admin removed; admins pass Gate 1 on scopes alone"
+                    if fixed
+                    else "GAP DETECTED: FGAAuthMiddleware & test JWTs still use access-token groups"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

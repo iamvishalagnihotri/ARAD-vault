@@ -341,6 +341,7 @@ pre{
         <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('csrf_403', 'B12 CSRF Check', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-shield-virus" style="color:var(--c-redis)"></i> CSRF 403</button>
         <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('api_401', 'API 401 (No JWT)', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-lock" style="color:var(--c-authz)"></i> API 401 (No JWT)</button>
+        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('a1_admin_bypass', 'A1: Remove Groups Admin Bypass', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-user-shield" style="color:var(--c-authz)"></i> A1: Admin Bypass</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
         <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
@@ -538,7 +539,8 @@ const STAGE_FLOWS = {
         { label: "2. CSRF 403 (No Header)", fn: () => runAction("csrf_403", "B12 CSRF Check", ["n-spa","n-bff"], ["f-spa-bff"]) },
         { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
         { label: "4. Proxy /v1/portfolio (200)", fn: () => runProxy("/v1/portfolio", "n-port") },
-        { label: "5. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) }
+        { label: "5. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
+        { label: "6. A1 Admin Bypass", fn: () => runAction("a1_admin_bypass", "A1: Remove Groups Admin Bypass", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) }
       ]
     }
   ],

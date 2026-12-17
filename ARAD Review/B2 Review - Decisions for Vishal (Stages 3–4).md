@@ -389,15 +389,19 @@ Tests: `tests/shared/test_jwt_validator.py`, 2 passed.
 
 Not yet tested: a real Okta access token. When we run one, confirm that the token's `sub` is the user's email, because R8's lookup in the `users` table depends on it.
 
-### A1. Remove the groups-based platform-admin bypass until Stage 5 (accepted; Vishal to do)
+### A1. Remove the groups-based platform-admin bypass until Stage 5 (done)
 - **Found:** `is_platform_admin` is taken from `groups` in the **access token** ([services/auth/fga_auth_middleware.py:124-132](api/services/auth/fga_auth_middleware.py#L124-L132)).
 - Our Okta groups claim is an IDENTITY claim (ID token only), so with real tokens the flag is **always false**.
 - Tests pass only because their fake access tokens contain `groups`.
 - HOV takes this flag from OpenFGA.
 - **Impact:** small. Under R5 and R7, admins get every scope from the BFF anyway.
-- [ ] Remove the groups-based `is_platform_admin`. Admins pass Gate 1 on scopes alone.
+- [x] Remove the groups-based `is_platform_admin`. Admins pass Gate 1 on scopes alone.
 - [ ] Stage 5 adds HOV's OpenFGA-based flag.
-- [ ] Remove `groups` from the fake access tokens in `tests/shared/test_jwt_validator.py` and `tests/conftest.py` (same idea as C5).
+- [x] Remove `groups` from the fake access tokens in `tests/shared/test_jwt_validator.py` and `tests/conftest.py` (same idea as C5).
+
+**Completed (2026-12-17):**
+- `api/services/auth/fga_auth_middleware.py`: removed `OKTA_GROUP_TO_ROLE` / `normalized_groups` lookup and set `"is_platform_admin": False` and `"groups": []` until Stage 5 (OpenFGA).
+- `api/tests/conftest.py` & `api/tests/shared/test_jwt_validator.py`: removed `"groups"` from `make_test_jwt()` and fake access token claims, updating `test_jwt_validator.py` to assert `is_platform_admin is False`; verified `arad-live-monitor` `a1_admin_bypass` (`fixed: true`).
 
 ### A2. The API pod must refuse to start without its JWT settings (accepted; Vishal to do)
 - **Found:** `FGAAuthMiddleware` is only mounted when `OKTA_JWKS_URI` is set ([core/middleware.py:80](api/core/middleware.py#L80)), and that setting defaults to empty. HOV always mounts it.
