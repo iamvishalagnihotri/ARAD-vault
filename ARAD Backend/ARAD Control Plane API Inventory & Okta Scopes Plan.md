@@ -141,14 +141,14 @@ This is the exact **16-scope catalog** to hand to **Bhuvan (`P1`)** for the Okta
 
 | # | Scope Name | Display Name | Description (for Okta Terraform) | Granted To (Human Tiers) | Granted To (M2M Profiles) |
 |---:|---|---|---|---|---|
-| 1 | `arad.inventory:read` | Read ARAD Inventory | Read registered/unclaimed applications, managers, and tier classifications | All signed-in users (`developer`, `manager`, `leadership`, `platform_admin`) | `arad-mcp-ro`, `arad-mcp-rw`, `arad-sync-worker` |
+| 1 | `arad.inventory:read` | Read ARAD Inventory | Read registered/unclaimed applications, managers, and tier classifications | All signed-in users (`developer`, `manager`, `data_owner`, `leadership`, `platform_admin`) | `arad-mcp-ro`, `arad-mcp-rw`, `arad-sync-worker` |
 | 2 | `arad.inventory:write` | Write ARAD Inventory | Register/claim applications in the ARAD catalog | `developer`, `manager`, `platform_admin` | `arad-mcp-rw` *(optional)* |
 | 3 | `arad.inventory:admin` | Administer ARAD Inventory | Trigger GitHub org sync, bulk tier recomputation, and admin diagnostics | `platform_admin` only | `arad-sync-worker` |
 | 4 | `arad.scanning:read` | Read ARAD Scans | Read application dependencies, vulnerability findings, and scan history | All signed-in users | `arad-mcp-ro`, `arad-mcp-rw`, `arad-scanner-worker` |
 | 5 | `arad.scanning:write` | Trigger ARAD Scans | Trigger on-demand app scans and promotion PR rescans | `developer`, `manager`, `platform_admin` | `arad-mcp-rw`, `arad-scanner-worker` |
 | 6 | `arad.scanning:admin` | Administer ARAD Scanning | Trigger platform-wide GitHub commit polling and bulk rescans | `platform_admin` only | `arad-scanner-worker` |
 | 7 | `arad.governance:read` | Read ARAD Governance | Read promotion requests, gate status, and approval queues | All signed-in users | `arad-mcp-ro`, `arad-mcp-rw` |
-| 8 | `arad.governance:write` | Decide ARAD Approvals | Approve or reject promotion gate approvals assigned to the caller | `developer` (system owners), `manager`, `platform_admin` | *(Human only — recommended)* |
+| 8 | `arad.governance:write` | Decide ARAD Approvals | Approve or reject promotion gate approvals assigned to the caller | `developer` (system owners), `manager`, `data_owner`, `platform_admin` | *(Human only — recommended)* |
 | 9 | `arad.governance:admin` | Administer ARAD Exceptions | Grant and revoke time-boxed finding exceptions | `platform_admin` only | *(Human only — break-glass audit)* |
 | 10 | `arad.audit:read` | Read ARAD Audit Log | Read immutable audit trail of control plane events | `leadership`, `platform_admin` | `arad-mcp-ro` *(if compliance user)* |
 | 11 | `arad.cost:read` | Read ARAD Cost & Showback | Read showback summaries, CSV exports, anomalies, and app cost series | All signed-in users | `arad-mcp-ro`, `arad-mcp-rw`, `arad-cost-worker` |
@@ -167,6 +167,8 @@ Instead of asking Okta for all 16 scopes for every browser user, the **BFF (`bff
 
 - **Base (`leadership` / `viewer`):**
   `openid profile email offline_access arad.inventory:read arad.scanning:read arad.governance:read arad.cost:read arad.portfolio:read arad.notifications:read arad.notifications:write` *(+ `arad.audit:read` for `leadership`)*
+- **Data Owner (`data_owner`):**
+  Base scopes + `arad.governance:write` *(promotion approvals only)*
 - **Standard (`developer` & `manager`):**
   Base scopes + `arad.inventory:write arad.scanning:write arad.governance:write arad.cost:write`
 - **Admin (`platform_admin`):**

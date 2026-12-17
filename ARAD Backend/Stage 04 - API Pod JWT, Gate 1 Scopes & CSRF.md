@@ -302,3 +302,33 @@ api/
 >   - `G1: Dev Bridge` -> `"dev_cookie_without_jwt_status": 401`, `"detail": "Missing authentication context"`, `"fixed": true`.
 >   - `R9: Dev JWT` -> `"proxy_v1_inventory_status": 200`, `"fixed": true` (full `:8001` → `:8000` local dev-JWT path now succeeds!).
 > - **Vault Records:** Checked off `G1` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G1` under `## Review` in `Stage 04`.
+
+### `G2` — `data_owner` Gets Reads Plus `governance:write` Only (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **G2** (`data_owner gets reads plus governance:write only`): inspect `dev-vishal` and `Scopes Plan`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` & Docs):**
+> - `api/bff/service.py :: scopes_for_role()` (`lines 107–108`) gave `Role.data_owner` all 4 write scopes (`*_WRITE_SCOPES`), and `ARAD Control Plane API Inventory & Okta Scopes Plan.md` omitted `data_owner` from `"Granted To (Human Tiers)"`.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `g2_data_owner_scopes` probe to `arad-live-monitor/server.py` and **`G2: data_owner`** button + **`10. G2 data_owner`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"unexpected_write_scopes": ["arad.cost:write", "arad.inventory:write", "arad.scanning:write"]`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Give `Role.data_owner.value` its own branch returning `[*_LOGIN_SCOPES, *_READ_SCOPES, "arad.governance:write"]`, add `data_owner` to `"Granted To"` in `Scopes Plan`, and test `Role.data_owner` in `tests/bff/test_token_refresh.py`.
+
+#### Turn 2 · Approval, Implementation & Verification (`G2`)
+> [!quote] Prompt
+> Approve **G2** Turn 2: restrict `data_owner` scopes, update `Scopes Plan` and tests, verify in `arad-live-monitor`, check off `G2` boxes in `B2 Review`, log in `Stage 04`, and commit **G2**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Doc Changes:**
+>   - `api/bff/service.py` <span class="src-ref" title="api/bff/service.py :: scopes_for_role()">&lt;/&gt;</span>: `Role.data_owner.value` returns `[*_LOGIN_SCOPES, *_READ_SCOPES, "arad.governance:write"]`.
+>   - `api/tests/bff/test_token_refresh.py`: expanded `test_role_tiered_scopes` for `Role.data_owner`.
+>   - `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: added `data_owner` to `"Granted To (Human Tiers)"` and Section 4.1.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/bff/ -q` (**`31 passed`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `G2: data_owner` -> `"unexpected_write_scopes": []`, `"fixed": true`, `"verdict": "FIXED: data_owner gets reads + arad.notifications:write + arad.governance:write only"`.
+> - **Vault Records:** Checked off `G2` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### G2` under `## Review` in `Stage 04`.

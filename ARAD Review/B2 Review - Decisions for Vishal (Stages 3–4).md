@@ -457,12 +457,17 @@ Still applies: R4 (rename the catalog to `arad.*`) and A1 (the admin bypass depe
 - `api/core/middleware.py`: mounted `FGAAuthMiddleware` when `cfg.common.OKTA_JWKS_URI or (cfg.env == "local" and cfg.auth_mode == "dev")` so local-dev `:8000` validates R9's signed dev JWTs and rejects cookie-only `/v1/*` requests with `401`.
 - `api/tests/shared/test_scope_validator.py`: added `test_dev_cookie_without_jwt_gets_401`; verified `arad-live-monitor` `g1_dev_bridge` (`401`, `fixed: true`) and `r9_dev_jwt` (`proxy_v1_inventory_status: 200`, `fixed: true`).
 
-### G2. `data_owner` gets reads plus `governance:write` only (accepted; Vishal to do)
+### G2. `data_owner` gets reads plus `governance:write` only (done)
 - **Found:** `scopes_for_role` gives `data_owner` every write scope (inventory, scanning, governance, cost) ([bff/service.py:111-112](api/bff/service.py#L111-L112)). The scope doc does not list `data_owner`.
 - Data owners approve promotions (approvals inbox: manager, data owner, admin), which needs only `governance:write` on top of reads.
-- [ ] `data_owner` gets all `arad.*:read` scopes, `arad.notifications:write` and `arad.governance:write`.
-- [ ] Add `data_owner` to the "Granted To" column in the scope doc.
-- [ ] Add a test.
+- [x] `data_owner` gets all `arad.*:read` scopes, `arad.notifications:write` and `arad.governance:write`.
+- [x] Add `data_owner` to the "Granted To" column in the scope doc.
+- [x] Add a test.
+
+**Completed (2026-12-17):**
+- `api/bff/service.py`: gave `Role.data_owner.value` its own branch returning `[*_LOGIN_SCOPES, *_READ_SCOPES, "arad.governance:write"]` (keeping `developer` and `manager` on `*_WRITE_SCOPES`).
+- `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: added `data_owner` to `"Granted To (Human Tiers)"` and Section 4.1.
+- `api/tests/bff/test_token_refresh.py`: expanded `test_role_tiered_scopes` to assert `data_owner` permissions; verified `ruff`, `tests/bff/` (`31 passed`), and `arad-live-monitor` `g2_data_owner_scopes` (`fixed: true`).
 
 ### G3. Governance routes use governance scopes; fix doc paths (accepted; Vishal to do)
 - **Found:** three routes check `inventory:*` although they no longer live under inventory. The scope doc still lists them under `/v1/inventory/...`, so the routes moved in B1 but the scopes and doc did not follow.

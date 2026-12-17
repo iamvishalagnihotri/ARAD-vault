@@ -1016,6 +1016,31 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "g2_data_owner_scopes":
+        from bff.service import scopes_for_role
+
+        do_arad = sorted(s for s in scopes_for_role("data_owner") if s.startswith("arad."))
+        extra_writes = sorted(
+            s
+            for s in do_arad
+            if s.endswith(":write") and s not in {"arad.notifications:write", "arad.governance:write"}
+        )
+        fixed = "arad.governance:write" in do_arad and len(extra_writes) == 0
+        return {
+            "status": 200,
+            "via": "live-g2-probe",
+            "data": {
+                "review_item": "G2 — data_owner gets reads + arad.notifications:write + arad.governance:write only",
+                "data_owner_arad_scopes": do_arad,
+                "unexpected_write_scopes": extra_writes,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: data_owner gets reads + arad.notifications:write + arad.governance:write only"
+                    if fixed
+                    else f"GAP DETECTED: data_owner granted extra write scopes {extra_writes}"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 
