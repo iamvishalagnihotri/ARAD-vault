@@ -172,15 +172,14 @@ scopes. The prefix makes every ARAD scope unambiguous.
 4. Added `test_terraform_locals_matches_core_scope_catalog` in `api/tests/shared/test_scope_validator.py`.
 5. Verified `ruff check`, `ruff format --check`, `570 passed, 6 skipped`, and `arad-live-monitor` `r4_scope_drift` (`aligned: true`).
 
-### R5. Scope tiering by role happens in the BFF, as in HOV (accepted)
+### R5. Scope tiering by role happens in the BFF, as in HOV (done)
 
 **Decision.** Okta lets any member of the ARAD access group request any ARAD scope (the policy rule
 in `infra/terraform/okta/arad_portal.tf` whitelists all scopes, as today). The **BFF** decides
 which scopes each role gets (`scopes_for_role`). This is HOV's structure; the Terraform comment
 in `locals.tf` already says so. Gate 2 (OpenFGA) stays the per-app check.
 
-**Vishal to do:** in the "API Inventory & Okta Scopes Plan" note, drop task T2's "Okta access
-policy rules per group for `:admin` and `audit:read`" and say that tiering is done in the BFF.
+**Completed (2026-12-17):** updated `ARAD Control Plane API Inventory & Okta Scopes Plan.md` (Section 4.1 & Task `T2`) to drop Okta per-group `:admin`/`arad.audit:read` policy rules and state that tiering is done in the BFF; verified live via `arad-live-monitor` `r5_scope_tiering`.
 
 The end-to-end flow behind R6, R8 and R9 is in `B2_LOGIN_FLOW.md` (same folder).
 

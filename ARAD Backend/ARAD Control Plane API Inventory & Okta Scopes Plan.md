@@ -172,7 +172,7 @@ Instead of asking Okta for all 16 scopes for every browser user, the **BFF (`bff
 - **Admin (`platform_admin`):**
   All 16 scopes (`+ arad.inventory:admin arad.scanning:admin arad.governance:admin arad.cost:admin arad.audit:read`)
 
-Okta's Authorization Server Policy also validates group eligibility before minting the access token, so even if a client manually asks for `arad.governance:admin`, Okta will not issue it unless the user is in the `arad-platform-admins` Okta group.
+Okta's Authorization Server Policy (`infra/terraform/okta/arad_portal.tf`) whitelists all ARAD scopes for members of the `ARAD-Dev-Control-Plane` access group; **role-based scope tiering is enforced in the BFF (`bff/service.py :: scopes_for_role`)**, matching HOV's structure, while fine-grained per-app checks stay in Gate 2 (OpenFGA).
 
 ### 4.2 M2M Access Policy Profiles (`B10` MCP & Background Workers)
 In `infra/terraform/locals.tf`, define explicit `access_policy_profiles`:
@@ -205,7 +205,7 @@ In `hov-apis/docs/reference/authentication.md:173`, HOV ran into **scope drift**
 
 ### Owner: Bhuvan (`P1` — Infra / Okta Terraform)
 - [ ] **T1:** Register the **16 custom scopes** above in the Okta Authorization Server Terraform (`okta_auth_server_scope` via `local.scopes` in `infra/terraform/locals.tf`).
-- [ ] **T2:** Create Okta groups mapped to ARAD roles (`arad-platform-admins`, `arad-leadership`, `arad-managers`, `arad-developers`) and bind Okta Access Policy Rules so `:admin` scopes require `arad-platform-admins` and `arad.audit:read` requires `arad-platform-admins` or `arad-leadership`.
+- [x] **T2:** Create Okta role groups (`ARAD-Platform-Admin`, `ARAD-Leadership`, `ARAD-Data-Owner`, `ARAD-Manager`, `ARAD-Developer`) plus the `ARAD-Dev-Control-Plane` access group; Okta's portal policy rule whitelists all ARAD scopes for the access group, and **role-based scope tiering (`:write`, `:admin`, `arad.audit:read`) is performed in the BFF (`scopes_for_role`)** rather than separate Okta policy rules per group.
 - [ ] **T3:** Create the **BFF Web OIDC Client** (`Authorization Code + PKCE`, `BFF_CLIENT_ID`, `BFF_CLIENT_SECRET`, redirect URI `https://<host>/api/auth/callback`).
 - [ ] **T4:** Create **M2M `access_policy_profiles` & Okta clients** for `arad-mcp-ro`, `arad-mcp-rw`, `arad-scanner-worker`, and `arad-cost-worker`.
 

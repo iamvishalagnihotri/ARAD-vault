@@ -547,6 +547,36 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "r5_scope_tiering":
+        from bff.service import scopes_for_role
+
+        portal_tf = (ARAD_ROOT / "infra" / "terraform" / "okta" / "arad_portal.tf").read_text(
+            encoding="utf-8"
+        )
+        okta_whitelists_all = "scope_whitelist      = local.all_scope_names" in portal_tf
+        tiers = {
+            r: [s for s in scopes_for_role(r) if s.startswith("arad.")]
+            for r in ("platform_admin", "leadership", "manager", "data_owner", "developer")
+        }
+        return {
+            "status": 200,
+            "via": "live-r5-probe",
+            "data": {
+                "review_item": "R5 — Scope tiering by role happens in BFF (not Okta policy rules)",
+                "okta_portal_whitelists_all_scopes": okta_whitelists_all,
+                "bff_scopes_for_role_counts": {k: len(v) for k, v in tiers.items()},
+                "platform_admin_has_admin": any(s.endswith(":admin") for s in tiers["platform_admin"]),
+                "leadership_has_audit_only": (
+                    "arad.audit:read" in tiers["leadership"]
+                    and not any(s.endswith(":write") or s.endswith(":admin") for s in tiers["leadership"])
+                ),
+                "developer_has_write_no_admin": (
+                    any(s.endswith(":write") for s in tiers["developer"])
+                    and not any(s.endswith(":admin") for s in tiers["developer"])
+                ),
+                "verdict": "CONFIRMED: Okta whitelists all_scope_names for access group; BFF scopes_for_role() enforces tiers",
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

@@ -424,3 +424,32 @@ api/
 > - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest -ra -q` (**`570 passed, 6 skipped`**).
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8000`, `:8001`, and `:5175` and ran `R4: Scope Drift` -> `"aligned": true`, `"terraform_locals_tf_count": 16`, `"api_core_scope_catalog_count": 16`, `"bff_scopes_count": 16`, `"missing_in_terraform_locals_tf": []`, `"unprefixed_in_api_catalog": []`, `"unprefixed_in_bff_service": []`, `"verdict": "ALIGNED: all 16 arad.* scopes match across Terraform, BFF, and API"`.
 > - **Vault Records:** Updated `ARAD Control Plane API Inventory & Okta Scopes Plan.md` to `arad.*`, marked `R4` done in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### R4` under `## Review` in `Stage 03`.
+
+### `R5` — Scope Tiering by Role Happens in the BFF, as in HOV (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **R5** (`Scope tiering by role happens in the BFF`): verify Terraform and BFF behavior against `ARAD Control Plane API Inventory & Okta Scopes Plan.md`, add a live monitor check, and propose the single best solution.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (Code & Terraform vs. Docs):**
+> - **Actual Terraform & BFF behavior (already matches HOV):** `infra/terraform/okta/arad_portal.tf` (`lines 58–74`) defines one `okta_auth_server_policy_rule.portal` whitelisting `group_whitelist = [data.okta_group.access.id]` and `scope_whitelist = local.all_scope_names`; `infra/terraform/okta/locals.tf` (`lines 64–65`) notes *"Which role gets which scope is decided in the BFF (as HOV does), not here."* `api/bff/service.py :: scopes_for_role()` (`lines 104–113`) enforces the 3 tiers (`platform_admin`: 16, `leadership`: 8, `developer`/`manager`/`data_owner`: 11), while Gate 2 (OpenFGA) handles per-app checks.
+> - **Outdated Vault documentation (`ARAD Control Plane API Inventory & Okta Scopes Plan.md`):** Section 4.1 (`line 175`) and Task `T2` (`line 208`) still claimed Okta Authorization Server Policy rules enforced `:admin` and `arad.audit:read` per group.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `r5_scope_tiering` probe to `arad-live-monitor/server.py` and **`R5: Scope Tiering`** button + **`0e. R5 Tiering`** step in `index.html`.
+> - Live probe output: `"okta_portal_whitelists_all_scopes": true`, `"bff_scopes_for_role_counts": {"platform_admin": 16, "leadership": 8, "manager": 11, "data_owner": 11, "developer": 11}`, `"platform_admin_has_admin": true`, `"developer_has_write_no_admin": true`, `"verdict": "CONFIRMED: Okta whitelists all_scope_names for access group; BFF scopes_for_role() enforces tiers"`.
+>
+> **3. Single Best Recommended Solution:**
+> - Keep Terraform and BFF code untouched; update `ARAD Control Plane API Inventory & Okta Scopes Plan.md` (Section 4.1 + Task `T2`) to state that Okta whitelists all ARAD scopes for the access group and role-based tiering is performed in the BFF (`scopes_for_role`), with Gate 2 (OpenFGA) handling per-app authorization.
+
+#### Turn 2 · Approval, Doc Update & Commit (`R5`)
+> [!quote] Prompt
+> Approve **R5** Turn 2: stick strictly to the review and Scopes Plan markdown updates, log in `Stage 03`, and commit `R5`.
+
+> [!abstract]- Response (Full Details)
+> - **Docs Updated:**
+>   - `ARAD Control Plane API Inventory & Okta Scopes Plan.md`: updated Section 4.1 (`line 175`) and Task `T2` (`line 208`) to drop per-group Okta `:admin`/`arad.audit:read` policy rules and document BFF `scopes_for_role` tiering + Gate 2 (OpenFGA).
+>   - `ARAD Review/B2 Review - Decisions for Vishal (Stages 3–4).md`: marked `R5` done.
+>   - `Stage 03 - BFF Pod, Redis Session & Okta PKCE.md`: logged `### R5` under `## Review`.
+> - **Repo State:** No code/Terraform edits in `ARAD-Control-Plane-Rework` (`dev-vishal` remains clean); committed `R5` in `ARAD vault`.
