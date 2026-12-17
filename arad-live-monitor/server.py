@@ -935,6 +935,49 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "a3_jwks_503":
+        import base64
+
+        from services.auth.jwt_validator import (
+            JWKSUnavailableError,
+            JWTValidationError,
+            JWTValidator,
+        )
+
+        hdr = base64.urlsafe_b64encode(b'{"alg":"RS256","kid":"k1"}').rstrip(b"=").decode()
+        body = base64.urlsafe_b64encode(b'{"sub":"u1"}').rstrip(b"=").decode()
+        dummy_jwt = f"{hdr}.{body}.sig"
+        validator = JWTValidator(
+            jwks_uri="http://127.0.0.1:59999/v1/keys",
+            issuer="https://okta.example",
+            audience="api://arad",
+        )
+        exc_name = "none"
+        http_status = 200
+        try:
+            await validator.validate(dummy_jwt)
+        except JWKSUnavailableError:
+            exc_name = "JWKSUnavailableError"
+            http_status = 503
+        except JWTValidationError:
+            exc_name = "JWTValidationError"
+            http_status = 401
+        fixed = exc_name == "JWKSUnavailableError"
+        return {
+            "status": 200,
+            "via": "live-a3-probe",
+            "data": {
+                "review_item": "A3 — Unreachable JWKS endpoint must give 503, not 401",
+                "exception_raised": exc_name,
+                "middleware_http_status": http_status,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: unreachable JWKS raises JWKSUnavailableError (503 Retry-After: 1)"
+                    if fixed
+                    else "GAP DETECTED: PyJWKClientConnectionError caught by PyJWTError -> 401 Unauthorized"
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

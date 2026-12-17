@@ -241,3 +241,33 @@ api/
 >   - `api/tests/test_core.py`: added `test_api_requires_jwt_settings_outside_local`; updated non-local `APP_TYPE=api` fixtures in `tests/shared/test_jwt_validator.py` and `tests/test_auth.py`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:5175` and ran `A2: JWT Guard` -> `"refuses_non_local_api_without_jwt_settings": true`, `"validation_error": "Value error, APP_TYPE=api outside local env needs JWT settings: set OKTA_ISSUER, OKTA_JWKS_URI, and EXPECTED_AUDIENCE"`, `"fixed": true`.
 > - **Vault Records:** Checked off `A2` validator checkbox (`- [x]`, keeping unconditional mount open for C3/A4) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A2` under `## Review` in `Stage 04`.
+
+### `A3` — Unreachable JWKS Endpoint Must Give 503, Not 401 (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **A3** (`Unreachable JWKS endpoint must give 503, not 401`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal`):**
+> - `api/services/auth/jwt_validator.py` (`lines 88–93`): `PyJWKClientConnectionError` is a subclass of `PyJWTError`, so `except PyJWTError` caught JWKS outages and raised `JWTValidationError` (`401`) instead of `JWKSUnavailableError` (`503`).
+> - `api/tests/shared/test_jwt_validator.py` mocked `JWTValidator.validate` directly instead of testing against an unreachable JWKS URL.
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `a3_jwks_503` probe to `arad-live-monitor/server.py` and **`A3: JWKS 503`** button + **`8. A3 JWKS 503`** step under Stage 4 in `index.html`.
+> - Live probe output before fix: `"exception_raised": "JWTValidationError"`, `"middleware_http_status": 401`, `"fixed": false`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Catch `jwt.PyJWKClientConnectionError` before `PyJWTError` in `JWTValidator.validate()` and raise `JWKSUnavailableError`; update the `503` test to point at an unreachable JWKS URL (`http://127.0.0.1:59999/v1/keys`).
+
+#### Turn 2 · Approval, Implementation & Verification (`A3`)
+> [!quote] Prompt
+> Approve **A3** Turn 2: catch `PyJWKClientConnectionError` before `PyJWTError`, update test, verify in `arad-live-monitor`, check off `A3` boxes in `B2 Review`, log in `Stage 04`, and commit **A3**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/services/auth/jwt_validator.py` <span class="src-ref" title="api/services/auth/jwt_validator.py :: JWTValidator.validate()">&lt;/&gt;</span>: caught `jwt.PyJWKClientConnectionError` before `PyJWTError` and raised `JWKSUnavailableError`.
+>   - `api/tests/shared/test_jwt_validator.py`: replaced direct exception mock with `JWTValidator(jwks_uri="http://127.0.0.1:59999/v1/keys", ...)`.
+> - **Quality Gates:** `uv run ruff check .` (**`All checks passed!`**), `uv run ruff format --check .` (**`104 files already formatted`**), `uv run pytest tests/shared/ -q` (**`7 passed`**).
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:5175` and ran `A3: JWKS 503` -> `"exception_raised": "JWKSUnavailableError"`, `"middleware_http_status": 503`, `"fixed": true`, `"verdict": "FIXED: unreachable JWKS raises JWKSUnavailableError (503 Retry-After: 1)"`.
+> - **Vault Records:** Checked off `A3` checkboxes (`- [x]`) + appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`, and logged `### A3` under `## Review` in `Stage 04`.

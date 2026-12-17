@@ -414,13 +414,17 @@ Not yet tested: a real Okta access token. When we run one, confirm that the toke
 - `api/core/settings.py`: added startup rule in `Settings._check_auth_mode` requiring `OKTA_ISSUER`, `OKTA_JWKS_URI`, and `EXPECTED_AUDIENCE` when `APP_TYPE == "api"` and `env != "local"`.
 - `api/tests/test_core.py`: added `test_api_requires_jwt_settings_outside_local`; updated non-local `APP_TYPE=api` test fixtures in `tests/shared/test_jwt_validator.py` and `tests/test_auth.py`; verified `arad-live-monitor` `a2_jwt_guard` (`fixed: true`). *(Unconditional `FGAAuthMiddleware` mount remains for `auth_compat.py` removal under C3/A4.)*
 
-### A3. An unreachable JWKS endpoint must give 503, not 401 (accepted; Vishal to do)
+### A3. An unreachable JWKS endpoint must give 503, not 401 (done)
 - **Found (probe):** with the JWKS URL unreachable, `validate()` raised `JWTValidationError`, which became **401**.
 - **Cause:** `PyJWKClientConnectionError` is a subclass of `PyJWTError`, so the first `except` at [services/auth/jwt_validator.py:56](api/services/auth/jwt_validator.py#L56) catches it.
 - The existing 503 test raises `JWKSUnavailableError` directly, so it never exercises this path.
 - **Why it matters:** a 401 tells the frontend the user is logged out, so an Okta outage sends people to the login page instead of saying "retry".
-- [ ] Catch `jwt.PyJWKClientConnectionError` before `PyJWTError` and raise `JWKSUnavailableError`.
-- [ ] Change the test to use an unreachable JWKS URL rather than raising the error directly.
+- [x] Catch `jwt.PyJWKClientConnectionError` before `PyJWTError` and raise `JWKSUnavailableError`.
+- [x] Change the test to use an unreachable JWKS URL rather than raising the error directly.
+
+**Completed (2026-12-17):**
+- `api/services/auth/jwt_validator.py`: caught `jwt.PyJWKClientConnectionError` before `PyJWTError` and raised `JWKSUnavailableError`.
+- `api/tests/shared/test_jwt_validator.py`: updated `503` test to construct `JWTValidator(jwks_uri="http://127.0.0.1:59999/v1/keys", ...)` so it exercises the real `PyJWKClientConnectionError` -> `503` path; verified `ruff`, `tests/shared/` (`7 passed`), and `arad-live-monitor` `a3_jwks_503` (`fixed: true`).
 
 ### A4. Remove the `/api/auth/` bypass in the auth middleware (accepted; do with C3)
 - **Found:** `FGAAuthMiddleware` skips every path starting with `/api/auth/` ([services/auth/fga_auth_middleware.py:47](api/services/auth/fga_auth_middleware.py#L47)), for the old login routes.
