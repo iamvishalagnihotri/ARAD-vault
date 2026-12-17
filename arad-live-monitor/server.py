@@ -715,6 +715,63 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
                 ),
             },
         }
+    if action == "c1_callback_500":
+        import secrets
+
+        probe_sid = secrets.token_urlsafe(24)
+        probe_state = f"c1-probe-{secrets.token_hex(6)}"
+        signed_cookie = _signer.sign(probe_sid).decode()
+        r = await _get_redis()
+        try:
+            await r.setex(
+                f"arad:local:bff:session:{probe_sid}",
+                60,
+                json.dumps(
+                    {
+                        "pkce": {
+                            "code_verifier": "v" * 43,
+                            "state": probe_state,
+                            "flow": "initial",
+                            "original_uri": "/",
+                            "frontend_origin": "http://127.0.0.1:5175",
+                            "redirect_uri": "http://127.0.0.1:8001/auth/callback",
+                        }
+                    }
+                ),
+            )
+        finally:
+            await r.aclose()
+
+        async with httpx.AsyncClient(base_url=BFF_URL, timeout=5.0, follow_redirects=False) as probe:
+            r_cb = await probe.get(
+                f"/auth/callback?code=invalid-probe-code&state={probe_state}",
+                cookies={"bff.sid": signed_cookie},
+            )
+            cb_status = r_cb.status_code
+            cb_loc = r_cb.headers.get("location", "")
+
+        r = await _get_redis()
+        try:
+            await r.delete(f"arad:local:bff:session:{probe_sid}")
+        finally:
+            await r.aclose()
+
+        fixed = cb_status == 302 and "auth_error=" in cb_loc
+        return {
+            "status": 200,
+            "via": "live-c1-probe",
+            "data": {
+                "review_item": "C1 — Callback errors must return user to app (302 ?auth_error=), not 500",
+                "callback_status": cb_status,
+                "callback_location": cb_loc,
+                "fixed": fixed,
+                "verdict": (
+                    "FIXED: /auth/callback catches token-exchange error and redirects (302 ?auth_error=...)"
+                    if fixed
+                    else f"GAP DETECTED: /auth/callback returned {cb_status} instead of 302 ?auth_error=..."
+                ),
+            },
+        }
     if action == "okta_pkce":
         from bff.service import generate_pkce, scopes_for_role
 

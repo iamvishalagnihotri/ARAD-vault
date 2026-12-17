@@ -319,11 +319,15 @@ The 4C test change to RS256 test tokens may already provide most of this; reuse 
   - dev routes return 404 unless `ENV=local` and `AUTH_MODE=dev`.
 - **Confirmed by probe:** the session ID is the same before and after login (see R3).
 
-### C1. Callback errors must return the user to the app, not a 500 (accepted; Vishal to do)
+### C1. Callback errors must return the user to the app, not a 500 (done)
 - **Found:** if Okta's token exchange fails, `/auth/callback` ([bff/controller.py:125-238](api/bff/controller.py#L125-L238)) returns a raw `500 Internal Server Error`.
 - **HOV:** wraps the whole callback in `try/except` and redirects to `<frontend>?auth_error=Authentication failed — please try again` (HOV `bff/controller.py:385-390`).
 - [ ] Copy HOV's wrapper, logging the error.
 - [ ] Add a test: token exchange raises, so the response is a 302 with `auth_error`.
+
+**Completed (2026-12-17):**
+- `api/bff/controller.py`: wrapped `callback()` around `_handle_callback()` with `try/except Exception as exc:`, logging via `logger.exception(...)`, clearing `pkce`, and returning `302` to `{origin}?auth_error=Authentication%20failed%20%E2%80%94%20please%20try%20again`.
+- `api/tests/bff/test_controller.py`: added `test_bff_callback_redirects_with_auth_error_when_exchange_fails`; verified `arad-live-monitor` `c1_callback_500` (`callback_status: 302`, `fixed: true`).
 
 ### C2. Proxy must return 502/504 when the API pod fails (accepted; Vishal to do)
 - **Found:** if the API pod is unreachable, `proxy_api` ([bff/controller.py:327-367](api/bff/controller.py#L327-L367)) returns a 500.

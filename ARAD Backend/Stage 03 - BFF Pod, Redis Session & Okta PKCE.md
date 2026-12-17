@@ -580,3 +580,31 @@ api/
 > - **Tests Updated & Added (`api/tests/bff/test_controller.py`):** updated `test_bff_silent_prompt_none_scope_topup_and_fallback` and added `test_bff_two_step_login_requests_login_basics_and_tops_up_developer`.
 > - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` & `:5175` and ran `R7: 2-Step Login` -> `"initial_login_scopes": ["openid","profile","email","offline_access","groups"]`, `"arad_scopes_requested_upfront": []`, `"topup_error_keeps_session": false`, `"fixed": true`, `"verdict": "FIXED: initial login asks only OIDC+groups; failed silent top-up triggers visible login"`.
 > - **Vault Records:** Updated `Stage 03` (`3C` Two-Step Login row + `### R7`) and appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md`.
+
+### `C1` — Callback Errors Must Return the User to the App, Not a 500 (`done`)
+
+#### Turn 1 · Analysis, Live Monitor Probe & Recommended Solution
+> [!quote] Prompt
+> Continue to **C1** (`Callback errors must return the user to the app, not a 500`): inspect `dev-vishal`, add a live monitor check, and propose the single best solution per `B2 Review`.
+
+> [!abstract]- Response (Full Details)
+> **1. Problem Analysis (`dev-vishal` vs. HOV):**
+> - `api/bff/controller.py :: callback()` had no outer `try/except`, so any token-exchange or downstream failure surfaced as an unhandled `500 Internal Server Error` (unlike HOV `bff/controller.py:385–390`).
+>
+> **2. How to Verify Live in `arad-live-monitor` (`http://127.0.0.1:5175`):**
+> - Added `c1_callback_500` probe to `arad-live-monitor/server.py` and **`C1: Callback 500`** button + **`0j. C1 Callback`** step in `index.html`.
+> - Live probe output before fix: `"callback_status": 500`, `"callback_location": ""`, `"fixed": false`, `"verdict": "GAP DETECTED: /auth/callback returned 500 instead of 302 ?auth_error=..."`.
+>
+> **3. Single Best Recommended Solution (per `B2 Review`):**
+> - Wrap `callback()` in `try/except Exception as exc:`, log the error, clear `pkce`, and return `RedirectResponse(url=f"{origin}?auth_error={quote('Authentication failed — please try again')}", status_code=302)`.
+
+#### Turn 2 · Approval, Implementation & Verification (`C1`)
+> [!quote] Prompt
+> Approve **C1** Turn 2: implement the callback `try/except` redirect, add test, verify in `arad-live-monitor`, log in `B2 Review` & `Stage 03`, and commit **C1**.
+
+> [!abstract]- Response (Full Details)
+> - **Code & Test Changes (`dev-vishal`):**
+>   - `api/bff/controller.py` <span class="src-ref" title="api/bff/controller.py :: callback(), _handle_callback()">&lt;/&gt;</span>: wrapped `callback()` around `_handle_callback()` with `try/except Exception as exc:`, logging via `logger.exception(...)`, clearing `pkce`, and redirecting (`302`) to `{origin}?auth_error=Authentication%20failed%20%E2%80%94%20please%20try%20again`.
+>   - `api/tests/bff/test_controller.py`: added `test_bff_callback_redirects_with_auth_error_when_exchange_fails`.
+> - **Live Monitor Verification (`http://127.0.0.1:5175`):** Restarted `:8001` and ran `C1: Callback 500` -> `"callback_status": 302`, `"callback_location": "http://127.0.0.1:5175?auth_error=Authentication%20failed%20%E2%80%94%20please%20try%20again"`, `"fixed": true`, `"verdict": "FIXED: /auth/callback catches token-exchange error and redirects (302 ?auth_error=...)"`.
+> - **Vault Records:** Appended `**Completed (2026-12-17):**` in `B2 Review - Decisions for Vishal (Stages 3–4).md` (preserving all original text) and logged `### C1` under `## Review` in `Stage 03`.
