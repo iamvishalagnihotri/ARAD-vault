@@ -122,7 +122,16 @@ OWASP's standard advice is to issue a new session ID at login.
 **How HOV handles it.** **HOV doesn't do this either.** Its login (`bff/controller.py` around line
 164) and callback (around lines 293–304) reuse the same `session_id`.
 
-**Analysis & Decision (recorded 2026-12-17):**
+**Decision.** Do a **detailed analysis** before deciding. Cover:
+1. How likely planting is for ARAD's real deployment (domains, subdomains, cookie scope).
+2. The change: in `/auth/callback`, create a new ID, copy the session data, store the tokens under
+   the new ID, and delete the old Redis keys (session, token, refresh lock).
+3. Its effect on the refresh lock and logout in 3B/3C.
+4. Whether to raise it with the HOV team, since fixing it means departing from HOV.
+
+No code change until that analysis is done and a decision is recorded here.
+
+**Completed (2026-12-17) — Analysis & Decision:**
 1. **Planting likelihood in ARAD's deployment:** `_set_cookie()` (`api/bff/session.py`) sets no `Domain=` attribute, so `bff.sid` is host-only (`HttpOnly; SameSite=Lax; Path=/`, `Secure` outside local) and HMAC-signed with `SESSION_SECRET`. Sibling subdomains cannot plant or read it; residual risk is same-origin XSS, shared-kiosk pre-login cookie replay, or future wildcard-domain misconfiguration.
 2. **Implemented change:**
    - `api/bff/session.py`: `_load_session()` now returns `secrets.token_urlsafe(32), SessionData()` when `not raw` (rejecting ghost/logged-out cookies), and `rotate_session_id(request)` issues a new ID and deletes the old `bff:session:<old_id>`.
@@ -161,6 +170,16 @@ it doesn't have, and the API would never match the token's scopes anyway.
 alongside Nexus HOV), unprefixed names like `inventory:read` could clash with another product's
 scopes. The prefix makes every ARAD scope unambiguous.
 
+**Vishal to do:**
+1. Add the 5 scopes Terraform is missing to `local.scopes` in `infra/terraform/okta/locals.tf`, in
+   the same format: `arad.inventory:admin`, `arad.scanning:admin`, `arad.cost:admin`,
+   `arad.notifications:read`, `arad.notifications:write`. Coordinate the `terraform apply` with Nawaz.
+2. Rename every scope in the BFF and in every `require_scope(...)` to the `arad.` form.
+3. Keep the scope names in **one Python list** that both the BFF and `require_scope` import.
+4. Add a test that reads `infra/terraform/okta/locals.tf` and fails if that list and Terraform
+   disagree, so they can't drift apart again.
+5. Update the "API Inventory & Okta Scopes Plan" vault note to the new names.
+
 **Completed (2026-12-17):**
 1. Added the 5 missing scopes (`arad.inventory:admin`, `arad.scanning:admin`, `arad.cost:admin`,
    `arad.notifications:read`, `arad.notifications:write`) to `local.scopes` in `infra/terraform/okta/locals.tf` *(coordinate `terraform apply` with Nawaz)*.
@@ -178,6 +197,9 @@ scopes. The prefix makes every ARAD scope unambiguous.
 in `infra/terraform/okta/arad_portal.tf` whitelists all scopes, as today). The **BFF** decides
 which scopes each role gets (`scopes_for_role`). This is HOV's structure; the Terraform comment
 in `locals.tf` already says so. Gate 2 (OpenFGA) stays the per-app check.
+
+**Vishal to do:** in the "API Inventory & Okta Scopes Plan" note, drop task T2's "Okta access
+policy rules per group for `:admin` and `audit:read`" and say that tiering is done in the BFF.
 
 **Completed (2026-12-17):** updated `ARAD Control Plane API Inventory & Okta Scopes Plan.md` (Section 4.1 & Task `T2`) to drop Okta per-group `:admin`/`arad.audit:read` policy rules and state that tiering is done in the BFF; verified live via `arad-live-monitor` `r5_scope_tiering`.
 
