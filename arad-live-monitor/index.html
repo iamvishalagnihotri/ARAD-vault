@@ -123,7 +123,40 @@ body{
   border-radius:7px;padding:5px 9px;font-family:var(--font-mono);font-size:11px;
 }
 .tab-pane{padding:10px 12px}
-.test-grid{display:flex;flex-wrap:wrap;gap:8px}
+.stage-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;width:100%}
+.stage-col{
+  background:var(--bg);border:1px solid var(--border-soft);border-radius:10px;
+  padding:10px;display:flex;flex-direction:column;gap:8px;
+}
+.stage-col-hdr{
+  font-family:var(--font-mono);font-size:10px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.9px;color:var(--text-3);padding-bottom:5px;border-bottom:1px solid var(--border-soft);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.stage-col-grid{display:flex;flex-wrap:wrap;gap:6px}
+.home-tree{display:flex;flex-direction:column;gap:10px;width:100%}
+.tree-level{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:9px 11px;border-radius:10px;background:var(--bg);border:1px solid var(--border-soft);
+}
+.tree-badge{
+  font-family:var(--font-mono);font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;
+  background:color-mix(in srgb,var(--c-bff) 15%,transparent);color:var(--c-bff);white-space:nowrap;
+}
+.tree-select{
+  background:var(--code-bg);color:#e2e8f0;border:1px solid var(--border);
+  border-radius:7px;padding:5px 9px;font-family:var(--font-mono);font-size:11px;cursor:pointer;
+}
+.tree-branch{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  padding:8px 10px 8px 14px;border-left:2px dashed var(--c-authz);
+  border-radius:0 9px 9px 0;background:color-mix(in srgb,var(--c-bff) 4%,var(--bg));
+}
+.test-box.selected-node{
+  border-color:var(--c-bff);
+  background:color-mix(in srgb,var(--c-bff) 18%,var(--bg));
+  color:var(--text);
+}
 .test-box{
   display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:8px;
   background:var(--surface-2);border:1px solid var(--border);color:var(--text);
@@ -294,14 +327,15 @@ pre{
 
   <section class="test-panel">
     <div class="tab-bar">
-      <button class="tab-btn active" onclick="filterStage('all', this)">All</button>
+      <button class="tab-btn active" onclick="filterStage('home', this)"><i class="fa-solid fa-house"></i> Home</button>
       <button class="tab-btn" onclick="filterStage('1', this)">Stage 1</button>
       <button class="tab-btn" onclick="filterStage('2', this)">Stage 2</button>
       <button class="tab-btn" onclick="filterStage('3', this)">Stage 3</button>
       <button class="tab-btn" onclick="filterStage('4', this)">Stage 4</button>
       <button class="tab-btn" onclick="filterStage('db', this)">Database &amp; Redis</button>
+      <button class="tab-btn" onclick="filterStage('all', this)">All</button>
       <div class="tab-right">
-        <select id="userSelect">
+        <select id="userSelect" onchange="syncUserSelect(this.value)">
           <option value="adam.admin@example.com">adam.admin@example.com (platform_admin)</option>
           <option value="lena.leader@example.com">lena.leader@example.com (leadership)</option>
           <option value="maria.manager@example.com">maria.manager@example.com (manager)</option>
@@ -310,49 +344,138 @@ pre{
       </div>
     </div>
     <div class="tab-pane">
-      <div class="test-grid">
-        <button class="test-box" data-stage="1" onclick="runBox(this, () => runAction('api_health', 'GET :8000/v1/health', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-stethoscope" style="color:var(--c-core)"></i> API /v1/health</button>
-        <button class="test-box" data-stage="1" onclick="runBox(this, () => runAction('rfc9457', 'RFC 9457 Error', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-triangle-exclamation" style="color:var(--c-support)"></i> RFC 9457 Error</button>
-        <button class="test-box" data-stage="2" onclick="runBox(this, () => runAction('openapi', 'OpenAPI /v1 Spec', ['n-bff','n-inv','n-scan','n-gov','n-cost','n-port'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-file-code" style="color:var(--c-client)"></i> OpenAPI /v1 Spec</button>
-        <button class="test-box" data-stage="2" onclick="runBox(this, () => runProxy('/v1/scanning/apps/1/scans', 'n-scan'))"><i class="fa-solid fa-magnifying-glass-chart" style="color:var(--c-okta)"></i> Proxy /v1/scanning</button>
-        <button class="test-box" data-stage="2" onclick="runBox(this, () => runProxy('/v1/governance/requests', 'n-gov'))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> Proxy /v1/governance</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, pingStatus)"><i class="fa-solid fa-heart-pulse" style="color:var(--c-core)"></i> Ping Stack</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r1_redis_guard', 'R1: Redis Startup Guard', ['n-bff','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-shield-halved" style="color:var(--c-redis)"></i> R1: Redis Guard</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r2_session_ttl', 'R2: Fixed 8h Session TTL', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-clock" style="color:var(--c-authz)"></i> R2: Session TTL</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r3_session_fixation', 'R3: Session Fixation Probe', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-fingerprint" style="color:var(--c-support)"></i> R3: Session Fixation</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r4_scope_drift', 'R4: Okta Scope Drift Check', ['n-bff','n-okta','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-tags" style="color:var(--c-okta)"></i> R4: Scope Drift</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r5_scope_tiering', 'R5: BFF Role Scope Tiering', ['n-bff','n-okta'], ['f-bff-plat']))"><i class="fa-solid fa-layer-group" style="color:var(--c-bff)"></i> R5: Scope Tiering</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r6_groups_and_role', 'R6: Groups Scope & 403 Guard', ['n-bff','n-okta','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-users-slash" style="color:var(--c-redis)"></i> R6: Groups &amp; 403</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r8_user_sync', 'R8: Okta User DB Sync', ['n-bff','n-db','n-okta'], ['f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-user-plus" style="color:var(--c-core)"></i> R8: Okta User Sync</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r9_dev_jwt', 'R9: Dev Login Signed JWT', ['n-bff','n-redis','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-key" style="color:var(--c-authz)"></i> R9: Dev JWT</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('r7_two_step_login', 'R7: Two-Step Login & Topup', ['n-spa','n-bff','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-stairs" style="color:var(--c-okta)"></i> R7: 2-Step Login</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('c1_callback_500', 'C1: Callback Error Redirect', ['n-spa','n-bff','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-circle-exclamation" style="color:var(--c-redis)"></i> C1: Callback 500</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('c2_proxy_502', 'C2: Proxy 502/504 Handling', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-plug-circle-xmark" style="color:var(--c-support)"></i> C2: Proxy 502/504</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('c3_proxy_traversal', 'C3: Proxy /v1 Traversal Guard', ['n-spa','n-bff','n-inv'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-route" style="color:var(--c-redis)"></i> C3: Path Traversal</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('c4_drop_set_cookie', 'C4: Drop Upstream Set-Cookie', ['n-spa','n-bff','n-inv'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-cookie-bite" style="color:var(--c-support)"></i> C4: Drop Set-Cookie</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('c5_fake_tokens', 'C5: Fake Token Hygiene Check', ['n-bff','n-okta'], ['f-bff-plat']))"><i class="fa-solid fa-vial-circle-check" style="color:var(--c-client)"></i> C5: Fake Tokens</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('users', 'GET /auth/users', ['n-spa','n-bff','n-db'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-users" style="color:var(--c-client)"></i> GET /auth/users</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('dev_login', 'POST /auth/dev-login', ['n-user','n-spa','n-bff','n-redis','n-db'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Dev Login</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-bff)"></i> GET /auth/me</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/inventory/apps', 'n-inv'))"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Proxy /v1/inventory/apps</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/portfolio', 'n-port'))"><i class="fa-solid fa-chart-line" style="color:var(--c-core)"></i> Proxy /v1/portfolio</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runProxy('/v1/cost/showback', 'n-cost'))"><i class="fa-solid fa-coins" style="color:var(--c-support)"></i> Proxy /v1/cost/showback</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('okta_prereqs', 'Okta E2E Prereq Check', ['n-bff','n-okta','n-redis','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-list-check" style="color:var(--c-okta)"></i> Okta Prereqs</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('okta_pkce', 'Okta PKCE S256', ['n-user','n-spa','n-bff','n-okta','n-redis'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Okta PKCE S256</button>
-        <button class="test-box" data-stage="3" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('csrf_403', 'B12 CSRF Check', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-shield-virus" style="color:var(--c-redis)"></i> CSRF 403</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('api_401', 'API 401 (No JWT)', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-lock" style="color:var(--c-authz)"></i> API 401 (No JWT)</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('a1_admin_bypass', 'A1: Remove Groups Admin Bypass', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-user-shield" style="color:var(--c-authz)"></i> A1: Admin Bypass</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('a2_jwt_guard', 'A2: API JWT Startup Guard', ['n-inv','n-okta'], ['f-bus-api']))"><i class="fa-solid fa-shield-halved" style="color:var(--c-redis)"></i> A2: JWT Guard</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('a3_jwks_503', 'A3: Unreachable JWKS -> 503', ['n-inv','n-okta'], ['f-bus-api']))"><i class="fa-solid fa-cloud-bolt" style="color:var(--c-support)"></i> A3: JWKS 503</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g1_dev_bridge', 'G1: Remove Local Dev Gate 1 Bridge', ['n-spa','n-inv'], ['f-bus-api']))"><i class="fa-solid fa-ban" style="color:var(--c-redis)"></i> G1: Dev Bridge</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g2_data_owner_scopes', 'G2: data_owner Scopes', ['n-bff','n-inv'], ['f-bff-plat']))"><i class="fa-solid fa-user-check" style="color:var(--c-authz)"></i> G2: data_owner</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('g3_governance_scopes', 'G3: Governance Route Scopes', ['n-gov','n-port'], ['f-bus-api']))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> G3: Gov Scopes</button>
-        <button class="test-box" data-stage="4" onclick="runBox(this, () => runAction('x2_cors_origins', 'X2: Prod CORS Origins Guard', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-globe" style="color:var(--c-redis)"></i> X2: Prod CORS</button>
-        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
-        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
-        <button class="test-box" data-stage="db" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
-        <button class="test-box" data-stage="db" onclick="runBox(this, loadRedis)"><i class="fa-solid fa-database" style="color:var(--c-redis)"></i> Redis: local:bff:*</button>
+      <!-- Universal Interactive App Flow Tree (Home Tab) -->
+      <div id="homeTree" class="home-tree">
+        <div class="tree-level">
+          <span class="tree-badge">1 · LOGIN SCREEN</span>
+          <select id="homeUserSelect" class="tree-select" onchange="onHomeUserChange(this.value)">
+            <option value="adam.admin@example.com">adam.admin@example.com (platform_admin)</option>
+            <option value="lena.leader@example.com">lena.leader@example.com (leadership)</option>
+            <option value="maria.manager@example.com">maria.manager@example.com (manager)</option>
+            <option value="dev.one@example.com">dev.one@example.com (developer)</option>
+          </select>
+          <button class="test-box" id="homeLoginBtn" onclick="homeSignIn(this)"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Open Login / Dev Sign-In</button>
+          <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-core)"></i> GET /auth/me</button>
+          <button class="test-box" onclick="runBox(this, openOktaLogin)"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Open Okta Login</button>
+          <button class="test-box" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
+        </div>
+
+        <div class="tree-level">
+          <span class="tree-badge">2 · APP DOMAINS</span>
+          <select id="homeDomainSelect" class="tree-select" onchange="selectHomeDomain(this.value)">
+            <option value="inventory">Inventory (/v1/inventory)</option>
+            <option value="scanning">Scanning (/v1/scanning)</option>
+            <option value="governance">Governance (/v1/governance)</option>
+            <option value="cost">Cost (/v1/cost)</option>
+            <option value="portfolio">Portfolio (/v1/portfolio)</option>
+          </select>
+          <button class="test-box dom-btn selected-node" data-domain="inventory" onclick="selectHomeDomain('inventory', this)"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Inventory</button>
+          <button class="test-box dom-btn" data-domain="scanning" onclick="selectHomeDomain('scanning', this)"><i class="fa-solid fa-magnifying-glass-chart" style="color:var(--c-okta)"></i> Scanning</button>
+          <button class="test-box dom-btn" data-domain="governance" onclick="selectHomeDomain('governance', this)"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> Governance</button>
+          <button class="test-box dom-btn" data-domain="cost" onclick="selectHomeDomain('cost', this)"><i class="fa-solid fa-coins" style="color:var(--c-support)"></i> Cost</button>
+          <button class="test-box dom-btn" data-domain="portfolio" onclick="selectHomeDomain('portfolio', this)"><i class="fa-solid fa-chart-line" style="color:var(--c-core)"></i> Portfolio</button>
+        </div>
+
+        <div class="tree-branch" id="homeBranchActions"></div>
+      </div>
+
+      <!-- Column-Grouped Stage Test Boxes -->
+      <div id="stageCols" class="stage-cols" style="display:none">
+        <div class="stage-col" data-stage="1">
+          <div class="stage-col-hdr"><span>Stage 1 · Core Health &amp; Errors</span><span>2</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('api_health', 'GET :8000/v1/health', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-stethoscope" style="color:var(--c-core)"></i> API /v1/health</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('rfc9457', 'RFC 9457 Error', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-triangle-exclamation" style="color:var(--c-support)"></i> RFC 9457 Error</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="2">
+          <div class="stage-col-hdr"><span>Stage 2 · Domain Routes &amp; Spec</span><span>3</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('openapi', 'OpenAPI /v1 Spec', ['n-bff','n-inv','n-scan','n-gov','n-cost','n-port'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-file-code" style="color:var(--c-client)"></i> OpenAPI /v1 Spec</button>
+            <button class="test-box" onclick="runBox(this, () => runProxy('/v1/scanning/apps/1/scans', 'n-scan'))"><i class="fa-solid fa-magnifying-glass-chart" style="color:var(--c-okta)"></i> Proxy /v1/scanning</button>
+            <button class="test-box" onclick="runBox(this, () => runProxy('/v1/governance/requests', 'n-gov'))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> Proxy /v1/governance</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="3">
+          <div class="stage-col-hdr"><span>Stage 3 · Core BFF &amp; Okta</span><span>10</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, pingStatus)"><i class="fa-solid fa-heart-pulse" style="color:var(--c-core)"></i> Ping Stack</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('users', 'GET /auth/users', ['n-spa','n-bff','n-db'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-users" style="color:var(--c-client)"></i> GET /auth/users</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('dev_login', 'POST /auth/dev-login', ['n-user','n-spa','n-bff','n-redis','n-db'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Dev Login</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-bff)"></i> GET /auth/me</button>
+            <button class="test-box" onclick="runBox(this, () => runProxy('/v1/inventory/apps', 'n-inv'))"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Proxy /v1/inventory</button>
+            <button class="test-box" onclick="runBox(this, () => runProxy('/v1/portfolio', 'n-port'))"><i class="fa-solid fa-chart-line" style="color:var(--c-core)"></i> Proxy /v1/portfolio</button>
+            <button class="test-box" onclick="runBox(this, () => runProxy('/v1/cost/showback', 'n-cost'))"><i class="fa-solid fa-coins" style="color:var(--c-support)"></i> Proxy /v1/cost</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('okta_prereqs', 'Okta E2E Prereq Check', ['n-bff','n-okta','n-redis','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-list-check" style="color:var(--c-okta)"></i> Okta Prereqs</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('okta_pkce', 'Okta PKCE S256', ['n-user','n-spa','n-bff','n-okta','n-redis'], ['f-user-spa','f-spa-bff','f-bff-plat']))"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Okta PKCE S256</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="3">
+          <div class="stage-col-hdr"><span>Stage 3 · 3A/3B Review (R1–R9)</span><span>9</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('r1_redis_guard', 'R1: Redis Startup Guard', ['n-bff','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-shield-halved" style="color:var(--c-redis)"></i> R1: Redis Guard</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r2_session_ttl', 'R2: Fixed 8h Session TTL', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-clock" style="color:var(--c-authz)"></i> R2: Session TTL</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r3_session_fixation', 'R3: Session Fixation Probe', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-fingerprint" style="color:var(--c-support)"></i> R3: Session Fixation</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r4_scope_drift', 'R4: Okta Scope Drift Check', ['n-bff','n-okta','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-tags" style="color:var(--c-okta)"></i> R4: Scope Drift</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r5_scope_tiering', 'R5: BFF Role Scope Tiering', ['n-bff','n-okta'], ['f-bff-plat']))"><i class="fa-solid fa-layer-group" style="color:var(--c-bff)"></i> R5: Scope Tiering</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r6_groups_and_role', 'R6: Groups Scope & 403 Guard', ['n-bff','n-okta','n-redis'], ['f-bff-plat']))"><i class="fa-solid fa-users-slash" style="color:var(--c-redis)"></i> R6: Groups &amp; 403</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r7_two_step_login', 'R7: Two-Step Login & Topup', ['n-spa','n-bff','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-stairs" style="color:var(--c-okta)"></i> R7: 2-Step Login</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r8_user_sync', 'R8: Okta User DB Sync', ['n-bff','n-db','n-okta'], ['f-bff-bus','f-bus','f-bus-sup']))"><i class="fa-solid fa-user-plus" style="color:var(--c-core)"></i> R8: Okta User Sync</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('r9_dev_jwt', 'R9: Dev Login Signed JWT', ['n-bff','n-redis','n-inv'], ['f-bff-plat','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-key" style="color:var(--c-authz)"></i> R9: Dev JWT</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="3">
+          <div class="stage-col-hdr"><span>Stage 3 · 3C Review (C1–C5)</span><span>5</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('c1_callback_500', 'C1: Callback Error Redirect', ['n-spa','n-bff','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-circle-exclamation" style="color:var(--c-redis)"></i> C1: Callback 500</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('c2_proxy_502', 'C2: Proxy 502/504 Handling', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-plug-circle-xmark" style="color:var(--c-support)"></i> C2: Proxy 502/504</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('c3_proxy_traversal', 'C3: Proxy /v1 Traversal Guard', ['n-spa','n-bff','n-inv'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-route" style="color:var(--c-redis)"></i> C3: Path Traversal</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('c4_drop_set_cookie', 'C4: Drop Upstream Set-Cookie', ['n-spa','n-bff','n-inv'], ['f-spa-bff','f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-cookie-bite" style="color:var(--c-support)"></i> C4: Drop Set-Cookie</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('c5_fake_tokens', 'C5: Fake Token Hygiene Check', ['n-bff','n-okta'], ['f-bff-plat']))"><i class="fa-solid fa-vial-circle-check" style="color:var(--c-client)"></i> C5: Fake Tokens</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="4">
+          <div class="stage-col-hdr"><span>Stage 4 · Gate 1 &amp; CSRF</span><span>2</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('csrf_403', 'B12 CSRF Check', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-shield-virus" style="color:var(--c-redis)"></i> CSRF 403</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('api_401', 'API 401 (No JWT)', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-lock" style="color:var(--c-authz)"></i> API 401 (No JWT)</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="4">
+          <div class="stage-col-hdr"><span>Stage 4 · 4A Review (A1–A3)</span><span>3</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('a1_admin_bypass', 'A1: Remove Groups Admin Bypass', ['n-bff','n-inv'], ['f-bff-bus','f-bus','f-bus-api']))"><i class="fa-solid fa-user-shield" style="color:var(--c-authz)"></i> A1: Admin Bypass</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('a2_jwt_guard', 'A2: API JWT Startup Guard', ['n-inv','n-okta'], ['f-bus-api']))"><i class="fa-solid fa-shield-halved" style="color:var(--c-redis)"></i> A2: JWT Guard</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('a3_jwks_503', 'A3: Unreachable JWKS -> 503', ['n-inv','n-okta'], ['f-bus-api']))"><i class="fa-solid fa-cloud-bolt" style="color:var(--c-support)"></i> A3: JWKS 503</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="4">
+          <div class="stage-col-hdr"><span>Stage 4 · 4B/4C Review (G1–G3, X2)</span><span>4</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => runAction('g1_dev_bridge', 'G1: Remove Local Dev Gate 1 Bridge', ['n-spa','n-inv'], ['f-bus-api']))"><i class="fa-solid fa-ban" style="color:var(--c-redis)"></i> G1: Dev Bridge</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('g2_data_owner_scopes', 'G2: data_owner Scopes', ['n-bff','n-inv'], ['f-bff-plat']))"><i class="fa-solid fa-user-check" style="color:var(--c-authz)"></i> G2: data_owner</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('g3_governance_scopes', 'G3: Governance Route Scopes', ['n-gov','n-port'], ['f-bus-api']))"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> G3: Gov Scopes</button>
+            <button class="test-box" onclick="runBox(this, () => runAction('x2_cors_origins', 'X2: Prod CORS Origins Guard', ['n-spa','n-bff'], ['f-spa-bff']))"><i class="fa-solid fa-globe" style="color:var(--c-redis)"></i> X2: Prod CORS</button>
+          </div>
+        </div>
+
+        <div class="stage-col" data-stage="db">
+          <div class="stage-col-hdr"><span>Persistence · SQLite &amp; Redis</span><span>4</span></div>
+          <div class="stage-col-grid">
+            <button class="test-box" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
+            <button class="test-box" onclick="runBox(this, loadRedis)"><i class="fa-solid fa-database" style="color:var(--c-redis)"></i> Redis: local:bff:*</button>
+          </div>
+        </div>
       </div>
       <div id="stageFlows" class="stage-flows" style="display:none"></div>
     </div>
@@ -474,7 +597,7 @@ function setLivePath(nodes, arrows) {
   arrows.forEach(id => document.getElementById(id)?.classList.add("lit"));
 }
 
-let activeTab = "all";
+let activeTab = "home";
 
 const STAGE_FLOWS = {
   "1": [
@@ -504,20 +627,6 @@ const STAGE_FLOWS = {
     {
       name: "Flow 3A · Dev Session Lifecycle",
       steps: [
-        { label: "0. R1 Redis Guard", fn: () => runAction("r1_redis_guard", "R1: Redis Startup Guard", ["n-bff","n-redis"], ["f-bff-plat"]) },
-        { label: "0b. R2 Session TTL", fn: () => runAction("r2_session_ttl", "R2: Fixed 8h Session TTL", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "0c. R3 Fixation", fn: () => runAction("r3_session_fixation", "R3: Session Fixation Probe", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "0d. R4 Scopes", fn: () => runAction("r4_scope_drift", "R4: Okta Scope Drift Check", ["n-bff","n-okta","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "0e. R5 Tiering", fn: () => runAction("r5_scope_tiering", "R5: BFF Role Scope Tiering", ["n-bff","n-okta"], ["f-bff-plat"]) },
-        { label: "0f. R6 Groups/403", fn: () => runAction("r6_groups_and_role", "R6: Groups Scope & 403 Guard", ["n-bff","n-okta","n-redis"], ["f-bff-plat"]) },
-        { label: "0g. R8 User Sync", fn: () => runAction("r8_user_sync", "R8: Okta User DB Sync", ["n-bff","n-db","n-okta"], ["f-bff-bus","f-bus","f-bus-sup"]) },
-        { label: "0h. R9 Dev JWT", fn: () => runAction("r9_dev_jwt", "R9: Dev Login Signed JWT", ["n-bff","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "0i. R7 2-Step", fn: () => runAction("r7_two_step_login", "R7: Two-Step Login & Topup", ["n-spa","n-bff","n-okta"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "0j. C1 Callback", fn: () => runAction("c1_callback_500", "C1: Callback Error Redirect", ["n-spa","n-bff","n-okta"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "0k. C2 Proxy 502", fn: () => runAction("c2_proxy_502", "C2: Proxy 502/504 Handling", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "0l. C3 Traversal", fn: () => runAction("c3_proxy_traversal", "C3: Proxy /v1 Traversal Guard", ["n-spa","n-bff","n-inv"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "0m. C4 Set-Cookie", fn: () => runAction("c4_drop_set_cookie", "C4: Drop Upstream Set-Cookie", ["n-spa","n-bff","n-inv"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "0n. C5 Fake Tokens", fn: () => runAction("c5_fake_tokens", "C5: Fake Token Hygiene Check", ["n-bff","n-okta"], ["f-bff-plat"]) },
         { label: "1. Ping Stack", fn: () => pingStatus() },
         { label: "2. Load Users", fn: () => runAction("users", "GET /auth/users", ["n-spa","n-bff","n-db"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-sup"]) },
         { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
@@ -530,10 +639,9 @@ const STAGE_FLOWS = {
     {
       name: "Flow 3B · Okta PKCE S256",
       steps: [
-        { label: "0. Okta Prereqs", fn: () => runAction("okta_prereqs", "Okta E2E Prereq Check", ["n-bff","n-okta","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "1. Ping Stack", fn: () => pingStatus() },
-        { label: "2. Okta PKCE S256", fn: () => runAction("okta_pkce", "Okta PKCE S256", ["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
-        { label: "3. Dev JWT -> API", fn: () => runAction("r9_dev_jwt", "R9: Dev Login Signed JWT", ["n-bff","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "1. Okta Prereqs", fn: () => runAction("okta_prereqs", "Okta E2E Prereq Check", ["n-bff","n-okta","n-redis","n-inv"], ["f-bff-plat","f-bff-bus","f-bus","f-bus-api"]) },
+        { label: "2. Ping Stack", fn: () => pingStatus() },
+        { label: "3. Okta PKCE S256", fn: () => runAction("okta_pkce", "Okta PKCE S256", ["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
         { label: "4. Inspect Redis", fn: () => loadRedis() }
       ]
     }
@@ -546,14 +654,7 @@ const STAGE_FLOWS = {
         { label: "2. CSRF 403 (No Header)", fn: () => runAction("csrf_403", "B12 CSRF Check", ["n-spa","n-bff"], ["f-spa-bff"]) },
         { label: "3. Dev Login", fn: () => runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]) },
         { label: "4. Proxy /v1/portfolio (200)", fn: () => runProxy("/v1/portfolio", "n-port") },
-        { label: "5. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) },
-        { label: "6. A1 Admin Bypass", fn: () => runAction("a1_admin_bypass", "A1: Remove Groups Admin Bypass", ["n-bff","n-inv"], ["f-bff-bus","f-bus","f-bus-api"]) },
-        { label: "7. A2 JWT Guard", fn: () => runAction("a2_jwt_guard", "A2: API JWT Startup Guard", ["n-inv","n-okta"], ["f-bus-api"]) },
-        { label: "8. A3 JWKS 503", fn: () => runAction("a3_jwks_503", "A3: Unreachable JWKS -> 503", ["n-inv","n-okta"], ["f-bus-api"]) },
-        { label: "9. G1 Dev Bridge", fn: () => runAction("g1_dev_bridge", "G1: Remove Local Dev Gate 1 Bridge", ["n-spa","n-inv"], ["f-bus-api"]) },
-        { label: "10. G2 data_owner", fn: () => runAction("g2_data_owner_scopes", "G2: data_owner Scopes", ["n-bff","n-inv"], ["f-bff-plat"]) },
-        { label: "11. G3 Gov Scopes", fn: () => runAction("g3_governance_scopes", "G3: Governance Route Scopes", ["n-gov","n-port"], ["f-bus-api"]) },
-        { label: "12. X2 Prod CORS", fn: () => runAction("x2_cors_origins", "X2: Prod CORS Origins Guard", ["n-spa","n-bff"], ["f-spa-bff"]) }
+        { label: "5. Logout", fn: () => runAction("logout", "POST /auth/logout", ["n-spa","n-bff","n-redis"], ["f-spa-bff","f-bff-plat"]) }
       ]
     }
   ],
@@ -632,10 +733,129 @@ function filterStage(stage, btn) {
   activeTab = stage;
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
-  renderStageFlows(stage);
-  document.querySelectorAll(".test-grid > .test-box").forEach(box => {
-    box.style.display = (stage === "all" || box.dataset.stage === stage) ? "inline-flex" : "none";
+  const isHome = stage === "home";
+  document.getElementById("homeTree").style.display = isHome ? "flex" : "none";
+  document.getElementById("stageCols").style.display = isHome ? "none" : "grid";
+  renderStageFlows(isHome ? "" : stage);
+  if (!isHome) {
+    document.querySelectorAll("#stageCols .stage-col").forEach(col => {
+      col.style.display = (stage === "all" || col.dataset.stage === stage) ? "flex" : "none";
+    });
+  }
+}
+
+let homeState = { domain: "inventory", appId: "1", apps: [] };
+
+const HOME_DOMAINS = {
+  inventory: { node: "n-inv", entryPath: "/v1/inventory/apps", label: "Inventory" },
+  scanning:  { node: "n-scan", entryPath: "/v1/scanning/apps/{id}/scans", label: "Scanning" },
+  governance:{ node: "n-gov", entryPath: "/v1/governance/requests", label: "Governance" },
+  cost:      { node: "n-cost", entryPath: "/v1/cost/showback", label: "Cost" },
+  portfolio: { node: "n-port", entryPath: "/v1/portfolio", label: "Portfolio" }
+};
+
+function syncUserSelect(val) {
+  const h = document.getElementById("homeUserSelect");
+  if (h) h.value = val;
+}
+
+async function onHomeUserChange(val) {
+  document.getElementById("userSelect").value = val;
+  await homeSignIn(document.getElementById("homeLoginBtn"));
+}
+
+async function homeSignIn(btn) {
+  await runBox(btn, async () => {
+    await runAction("dev_login", "POST /auth/dev-login", ["n-user","n-spa","n-bff","n-redis","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat"]);
+    await refreshHomeApps();
   });
+}
+
+async function refreshHomeApps() {
+  try {
+    const res = await fetch("/api/monitor/test-flow", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "proxy", path: "/v1/inventory/apps", method: "GET" })
+    }).then(x => x.json());
+    if (res.status === 200 && Array.isArray(res.data) && res.data.length) {
+      homeState.apps = res.data;
+      if (!res.data.some(a => String(a.id) === String(homeState.appId))) {
+        homeState.appId = String(res.data[0].id);
+      }
+      renderHomeBranch(homeState.domain);
+    }
+  } catch {}
+}
+
+async function selectHomeDomain(domain, btn) {
+  homeState.domain = domain;
+  document.getElementById("homeDomainSelect").value = domain;
+  document.querySelectorAll(".dom-btn").forEach(b => {
+    b.classList.toggle("selected-node", b.dataset.domain === domain);
+  });
+  renderHomeBranch(domain);
+  const cfg = HOME_DOMAINS[domain];
+  if (cfg) {
+    const path = cfg.entryPath.replace("{id}", homeState.appId || "1");
+    if (btn) btn.classList.add("running");
+    await runProxy(path, cfg.node);
+    if (btn) btn.classList.remove("running");
+  }
+}
+
+async function onHomeAppChange(appId) {
+  homeState.appId = appId;
+  if (homeState.domain === "scanning") {
+    await runProxy(`/v1/scanning/apps/${appId}/scans`, "n-scan");
+  } else {
+    await runProxy(`/v1/inventory/apps/${appId}`, "n-inv");
+  }
+}
+
+function renderHomeBranch(domain) {
+  const wrap = document.getElementById("homeBranchActions");
+  const appId = homeState.appId || "1";
+  const appOpts = (homeState.apps.length ? homeState.apps : [{ id: 1, name: "App #1" }])
+    .map(a => `<option value="${a.id}" ${String(a.id) === String(appId) ? "selected" : ""}>App #${a.id} · ${a.name || "app"}</option>`)
+    .join("");
+
+  let html = `<span class="tree-badge">3 · ${HOME_DOMAINS[domain].label.toUpperCase()} TREE</span>`;
+  if (domain === "inventory" || domain === "scanning") {
+    html += `<select class="tree-select" onchange="onHomeAppChange(this.value)">${appOpts}</select>`;
+  }
+
+  const actions = {
+    inventory: [
+      { label: "List Apps", fn: `runProxy('/v1/inventory/apps', 'n-inv')` },
+      { label: "Get Selected App", fn: `runProxy('/v1/inventory/apps/' + homeState.appId, 'n-inv')` },
+      { label: "Register App (POST)", fn: `runProxy('/v1/inventory/register', 'n-inv', 'POST', { name: 'monitor-app-' + Date.now().toString().slice(-4), owner_email: document.getElementById('userSelect').value, tier: 'tier_2' })` }
+    ],
+    scanning: [
+      { label: "List Scans", fn: `runProxy('/v1/scanning/apps/' + homeState.appId + '/scans', 'n-scan')` },
+      { label: "Trigger Scan (POST)", fn: `runProxy('/v1/scanning/apps/' + homeState.appId + '/scan', 'n-scan', 'POST', { scan_type: 'full' })` },
+      { label: "All Findings", fn: `runProxy('/v1/scanning/findings', 'n-scan')` }
+    ],
+    governance: [
+      { label: "List Requests", fn: `runProxy('/v1/governance/requests', 'n-gov')` },
+      { label: "Pending Approvals", fn: `runProxy('/v1/governance/approvals', 'n-gov')` },
+      { label: "Audit Log", fn: `runProxy('/v1/governance/audit', 'n-gov')` },
+      { label: "Policies", fn: `runProxy('/v1/governance/policies', 'n-gov')` }
+    ],
+    cost: [
+      { label: "Showback", fn: `runProxy('/v1/cost/showback', 'n-cost')` },
+      { label: "Anomalies", fn: `runProxy('/v1/cost/anomalies', 'n-cost')` },
+      { label: "Budgets", fn: `runProxy('/v1/cost/budgets', 'n-cost')` }
+    ],
+    portfolio: [
+      { label: "Portfolio Summary", fn: `runProxy('/v1/portfolio', 'n-port')` },
+      { label: "Risk Overview", fn: `runProxy('/v1/portfolio/risks', 'n-port')` }
+    ]
+  };
+
+  (actions[domain] || []).forEach(a => {
+    html += `<button class="test-box" onclick="runBox(this, () => ${a.fn})">${a.label}</button>`;
+  });
+  wrap.innerHTML = html;
 }
 
 async function runFlowRow(stage, fIdx) {
@@ -838,13 +1058,13 @@ async function runAction(action, label, nodes, arrows) {
   await refreshSession();
 }
 
-async function runProxy(path, targetNode) {
+async function runProxy(path, targetNode, method = "GET", payload = null) {
   setLivePath(["n-spa","n-bff","n-redis",targetNode,"n-db"], ["f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api"]);
   const r = await fetch("/api/monitor/test-flow", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "proxy", path })
+    body: JSON.stringify({ action: "proxy", path, method, payload })
   }).then(x => x.json());
-  showOut(`Proxy GET ${path}`, r.status || 200, r);
+  showOut(`Proxy ${method} ${path}`, r.status || 200, r);
 }
 
 async function loadDb(table) {
@@ -889,6 +1109,7 @@ document.querySelectorAll(".node").forEach(n => {
   });
 });
 
+renderHomeBranch("inventory");
 pingStatus();
 </script>
 </body>
