@@ -157,6 +157,25 @@ body{
   background:color-mix(in srgb,var(--c-bff) 18%,var(--bg));
   color:var(--text);
 }
+.lp-banner{
+  display:none;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--c-core) 8%,var(--bg));
+  border:1px solid color-mix(in srgb,var(--c-core) 35%,var(--border));
+}
+.lp-pill{
+  font-family:var(--font-mono);font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;
+  background:color-mix(in srgb,var(--c-core) 16%,transparent);color:var(--c-core);
+}
+.lp-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+.lp-node{cursor:pointer}
+.lp-node.selected .tile{outline:2.5px solid var(--c-bff);outline-offset:2px}
+.lp-badge-mini{
+  font-family:var(--font-mono);font-size:8.5px;font-weight:700;padding:1px 5px;border-radius:4px;
+  margin-top:2px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-soft);
+}
+.lp-badge-mini.ok{color:var(--c-core);border-color:color-mix(in srgb,var(--c-core) 45%,transparent)}
+.lp-badge-mini.warn{color:var(--c-support);border-color:color-mix(in srgb,var(--c-support) 45%,transparent)}
+.lp-badge-mini.off{color:var(--c-redis);border-color:color-mix(in srgb,var(--c-redis) 45%,transparent)}
 .test-box{
   display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:8px;
   background:var(--surface-2);border:1px solid var(--border);color:var(--text);
@@ -328,6 +347,7 @@ pre{
   <section class="test-panel">
     <div class="tab-bar">
       <button class="tab-btn active" onclick="filterStage('home', this)"><i class="fa-solid fa-house"></i> Home</button>
+      <button class="tab-btn" onclick="filterStage('live', this)"><i class="fa-solid fa-satellite-dish"></i> Live Preview</button>
       <button class="tab-btn" onclick="filterStage('1', this)">Stage 1</button>
       <button class="tab-btn" onclick="filterStage('2', this)">Stage 2</button>
       <button class="tab-btn" onclick="filterStage('3', this)">Stage 3</button>
@@ -477,12 +497,94 @@ pre{
           </div>
         </div>
       </div>
+      <div id="livePreviewBanner" class="lp-banner">
+        <span class="lp-pill"><i class="fa-solid fa-eye"></i> PASSIVE LIVE PREVIEW · ZERO INTERFERENCE</span>
+        <span class="lp-meta" id="lpMetaText">Watching live ARAD BFF (:8001), API (:8000), Redis (:6379), SQLite, and Okta sessions. Click any architecture box below to inspect live condition &amp; history.</span>
+        <button class="lay-btn" id="lpPollBtn" onclick="toggleLivePoll()" style="margin-left:auto"><i class="fa-solid fa-pause"></i> Pause (2s)</button>
+      </div>
       <div id="stageFlows" class="stage-flows" style="display:none"></div>
     </div>
   </section>
 
+  <!-- Full-Stack Rework Architecture Diagram (Live Preview Mode - Read-Only Observation) -->
+  <div class="canvas" id="liveCanvas" style="display:none">
+    <div class="left-col">
+      <div class="access-pipe">
+        <div class="node lp-node" id="lp-user" onclick="selectLiveNode('lp-user')"><div class="tile t-user"><i class="fa-solid fa-user-shield"></i></div><div class="node-label">Engineer + Passkey</div><div class="node-sub">Okta Verify</div><span class="lp-badge-mini" id="lpb-user">IDLE</span></div>
+        <div class="flow lit" id="lpf-user-spa"><span class="flow-label">HTTPS</span><span class="flow-line"></span></div>
+        <div class="node lp-node" id="lp-spa" onclick="selectLiveNode('lp-spa')"><div class="tile t-react"><i class="fa-brands fa-react"></i></div><div class="node-label">React SPA</div><div class="node-sub">:5173</div><span class="lp-badge-mini" id="lpb-spa">STANDBY</span></div>
+        <div class="flow lit" id="lpf-spa-edge"><span class="flow-label">CSRF/CORS</span><span class="flow-line"></span></div>
+        <div class="node lp-node" id="lp-edge" onclick="selectLiveNode('lp-edge')"><div class="tile t-compat"><i class="fa-solid fa-filter"></i></div><div class="node-label">Edge Guard</div><div class="node-sub">B12/X2</div><span class="lp-badge-mini" id="lpb-edge">ACTIVE</span></div>
+        <div class="flow lit" id="lpf-edge-bff"><span class="flow-label">bff.sid</span><span class="flow-line"></span></div>
+        <div class="node lp-node" id="lp-bff" onclick="selectLiveNode('lp-bff')"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub">:8001</div><span class="lp-badge-mini" id="lpb-bff">...</span></div>
+      </div>
+
+      <div class="platform-zone">
+        <div class="platform-thread-wrap lit"><span class="platform-thread"></span></div>
+        <div class="card" style="width:420px;margin-top:4px">
+          <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Auth, Credentials &amp; Session Store</h3></div>
+          <div class="card-body">
+            <div class="grid">
+              <div class="node lp-node" id="lp-okta" onclick="selectLiveNode('lp-okta')"><div class="tile t-okta"><i class="fa-solid fa-key"></i></div><div class="node-label">Okta OIDC</div><div class="node-sub">PKCE S256</div><span class="lp-badge-mini" id="lpb-okta">...</span></div>
+              <div class="node lp-node" id="lp-redis" onclick="selectLiveNode('lp-redis')"><div class="tile t-redis"><i class="fa-solid fa-database"></i></div><div class="node-label">Redis</div><div class="node-sub">:6379 TTL 8h</div><span class="lp-badge-mini" id="lpb-redis">...</span></div>
+              <div class="node lp-node" id="lp-otel" onclick="selectLiveNode('lp-otel')"><div class="tile t-client"><i class="fa-solid fa-wave-square"></i></div><div class="node-label">OTel &amp; Audit</div><div class="node-sub">JSON Spans</div><span class="lp-badge-mini" id="lpb-otel">...</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flow lit" style="padding-top:24px;min-width:54px"><span class="flow-label">RS256 JWT</span><span class="flow-line" style="width:52px"></span></div>
+    <div class="bus lit"><div class="spine"></div><div class="joint" style="top:118px"></div><div class="joint" style="top:315px"></div></div>
+
+    <div style="flex:1;display:flex;flex-direction:column;gap:18px">
+      <div class="eks-zone">
+        <div class="eks-label">ARAD FULL-STACK API &amp; AUTHZ POD (APP_TYPE=api :8000)</div>
+        <div class="svc-row">
+          <div class="branch lit"><span class="flow-label">Gate 1/2</span><span class="flow-line"></span></div>
+          <div class="card">
+            <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Middleware &amp; AuthZ Pipeline</h3></div>
+            <div class="card-body">
+              <div class="grid">
+                <div class="node lp-node" id="lp-jwt" onclick="selectLiveNode('lp-jwt')"><div class="tile t-bff"><i class="fa-solid fa-id-badge"></i></div><div class="node-label">JWT + Gate 1</div><div class="node-sub">require_scope</div><span class="lp-badge-mini" id="lpb-jwt">...</span></div>
+                <div class="node lp-node" id="lp-fga" onclick="selectLiveNode('lp-fga')"><div class="tile t-compat"><i class="fa-solid fa-diagram-project"></i></div><div class="node-label">OpenFGA Gate 2</div><div class="node-sub">Stage 5 ReBAC</div><span class="lp-badge-mini warn" id="lpb-fga">PLANNED</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="svc-row">
+          <div class="branch lit"><span class="flow-label">/v1/*</span><span class="flow-line"></span></div>
+          <div class="card">
+            <div class="card-head"><span class="dot" style="background:var(--c-core)"></span><h3 style="color:var(--c-core)">Core Domain APIs</h3><span class="count">Click any box for live state &amp; history</span></div>
+            <div class="card-body">
+              <div class="grid">
+                <div class="node lp-node" id="lp-inv" onclick="selectLiveNode('lp-inv')"><div class="tile t-inv"><i class="fa-solid fa-boxes-stacked"></i></div><div class="node-label">Inventory</div><div class="node-sub">/v1/inventory</div><span class="lp-badge-mini" id="lpb-inv">...</span></div>
+                <div class="node lp-node" id="lp-scan" onclick="selectLiveNode('lp-scan')"><div class="tile t-scan"><i class="fa-solid fa-magnifying-glass-chart"></i></div><div class="node-label">Scanning</div><div class="node-sub">/v1/scanning</div><span class="lp-badge-mini" id="lpb-scan">...</span></div>
+                <div class="node lp-node" id="lp-gov" onclick="selectLiveNode('lp-gov')"><div class="tile t-gov"><i class="fa-solid fa-gavel"></i></div><div class="node-label">Governance</div><div class="node-sub">/v1/governance</div><span class="lp-badge-mini" id="lpb-gov">...</span></div>
+                <div class="node lp-node" id="lp-cost" onclick="selectLiveNode('lp-cost')"><div class="tile t-cost"><i class="fa-solid fa-coins"></i></div><div class="node-label">Cost</div><div class="node-sub">/v1/cost</div><span class="lp-badge-mini" id="lpb-cost">...</span></div>
+                <div class="node lp-node" id="lp-port" onclick="selectLiveNode('lp-port')"><div class="tile t-port"><i class="fa-solid fa-chart-line"></i></div><div class="node-label">Portfolio</div><div class="node-sub">/v1/portfolio</div><span class="lp-badge-mini" id="lpb-port">...</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="svc-row">
+          <div class="branch lit"><span class="flow-label">Compat / DB</span><span class="flow-line"></span></div>
+          <div class="card">
+            <div class="card-head"><span class="dot" style="background:var(--c-support)"></span><h3 style="color:var(--c-support)">Auth Compat &amp; Persistence</h3></div>
+            <div class="card-body">
+              <div class="grid">
+                <div class="node lp-node" id="lp-compat" onclick="selectLiveNode('lp-compat')"><div class="tile t-compat"><i class="fa-solid fa-code-branch"></i></div><div class="node-label">Auth Compat</div><div class="node-sub">/api/auth/*</div><span class="lp-badge-mini" id="lpb-compat">...</span></div>
+                <div class="node lp-node" id="lp-db" onclick="selectLiveNode('lp-db')"><div class="tile t-db"><i class="fa-solid fa-server"></i></div><div class="node-label">SQLite / PG</div><div class="node-sub">arad.db</div><span class="lp-badge-mini" id="lpb-db">...</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Spatial Architecture Diagram -->
-  <div class="canvas">
+  <div class="canvas" id="mainCanvas">
     <div class="left-col">
       <div class="access-pipe">
         <div class="node" id="n-user"><div class="tile t-user"><i class="fa-solid fa-user"></i></div><div class="node-label">Engineer</div><div class="node-sub">Browser</div></div>
@@ -734,13 +836,138 @@ function filterStage(stage, btn) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   const isHome = stage === "home";
+  const isLive = stage === "live";
   document.getElementById("homeTree").style.display = isHome ? "flex" : "none";
-  document.getElementById("stageCols").style.display = isHome ? "none" : "grid";
-  renderStageFlows(isHome ? "" : stage);
-  if (!isHome) {
+  document.getElementById("livePreviewBanner").style.display = isLive ? "flex" : "none";
+  document.getElementById("stageCols").style.display = (!isHome && !isLive) ? "grid" : "none";
+  document.getElementById("liveCanvas").style.display = isLive ? "flex" : "none";
+  document.getElementById("mainCanvas").style.display = isLive ? "none" : "flex";
+  renderStageFlows((isHome || isLive) ? "" : stage);
+  if (isLive) {
+    startLivePreviewPoll();
+  } else {
+    stopLivePreviewPoll();
+  }
+  if (!isHome && !isLive) {
     document.querySelectorAll("#stageCols .stage-col").forEach(col => {
       col.style.display = (stage === "all" || col.dataset.stage === stage) ? "flex" : "none";
     });
+  }
+}
+
+let lpTimer = null;
+let lpPolling = true;
+let lpSelectedNode = "lp-bff";
+let lpLatestData = null;
+
+function toggleLivePoll() {
+  lpPolling = !lpPolling;
+  const btn = document.getElementById("lpPollBtn");
+  btn.innerHTML = lpPolling ? '<i class="fa-solid fa-pause"></i> Pause (2s)' : '<i class="fa-solid fa-play"></i> Resume (2s)';
+  if (lpPolling && activeTab === "live") {
+    refreshLivePreview();
+    if (!lpTimer) lpTimer = setInterval(refreshLivePreview, 2000);
+  } else if (lpTimer) {
+    clearInterval(lpTimer);
+    lpTimer = null;
+  }
+}
+
+function startLivePreviewPoll() {
+  lpPolling = true;
+  const btn = document.getElementById("lpPollBtn");
+  if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause (2s)';
+  refreshLivePreview();
+  if (lpTimer) clearInterval(lpTimer);
+  lpTimer = setInterval(() => { if (lpPolling && activeTab === "live") refreshLivePreview(); }, 2000);
+}
+
+function stopLivePreviewPoll() {
+  if (lpTimer) {
+    clearInterval(lpTimer);
+    lpTimer = null;
+  }
+}
+
+function _lpBadgeClass(status) {
+  if (!status) return "";
+  const s = String(status).toUpperCase();
+  if (s === "ONLINE" || s === "ACTIVE" || s === "CONFIGURED") return "ok";
+  if (s === "PLANNED" || s === "STANDBY" || s === "DEV-MODE" || s === "IDLE") return "warn";
+  return "off";
+}
+
+function selectLiveNode(nodeId) {
+  lpSelectedNode = nodeId;
+  document.querySelectorAll(".lp-node").forEach(n => n.classList.toggle("selected", n.id === nodeId));
+  if (!lpLatestData) return;
+  const snap = lpLatestData.node_snapshots?.[nodeId];
+  if (!snap) return;
+
+  document.getElementById("outLabel").textContent = `Live Condition · ${snap.title}`;
+  const p = document.getElementById("statusPill");
+  const ok = ["ONLINE","ACTIVE","CONFIGURED"].includes(snap.status);
+  p.className = "pill " + (ok ? "pass" : snap.status === "OFFLINE" ? "fail" : "info");
+  p.textContent = snap.status || "INFO";
+  document.getElementById("actionOut").textContent = JSON.stringify({
+    node: nodeId,
+    stage: snap.stage,
+    tech: snap.tech,
+    status: snap.status,
+    live_condition: snap.live_condition
+  }, null, 2);
+
+  document.getElementById("stepBox").style.display = "flex";
+  document.getElementById("stepLabel").textContent = `History / Reasons · ${snap.title}`;
+  const sp = document.getElementById("stepPill");
+  sp.className = "pill info";
+  sp.textContent = `${(snap.recent_history || []).length} EVENTS`;
+  document.getElementById("stepStateOut").textContent = JSON.stringify(snap.recent_history || [], null, 2);
+
+  const sessPill = document.getElementById("sessionPill");
+  const creds = lpLatestData.active_credentials || [];
+  if (creds.length) {
+    sessPill.className = "pill pass";
+    sessPill.textContent = `${(creds[0].role || "USER").toUpperCase()} · ${creds.length} LIVE`;
+  } else {
+    sessPill.className = "pill fail";
+    sessPill.textContent = "NO ACTIVE SESSION";
+  }
+  document.getElementById("sessionOut").textContent = JSON.stringify({
+    active_credentials: creds,
+    log_sources: lpLatestData.log_sources,
+    latest_events: (lpLatestData.live_events || []).slice(0, 8)
+  }, null, 2);
+}
+
+async function refreshLivePreview() {
+  try {
+    const data = await fetch("/api/monitor/live-preview").then(r => r.json());
+    lpLatestData = data;
+    const snaps = data.node_snapshots || {};
+    const mapBadge = {
+      "lp-user": "lpb-user", "lp-spa": "lpb-spa", "lp-edge": "lpb-edge",
+      "lp-bff": "lpb-bff", "lp-okta": "lpb-okta", "lp-redis": "lpb-redis",
+      "lp-otel": "lpb-otel", "lp-jwt": "lpb-jwt", "lp-fga": "lpb-fga",
+      "lp-inv": "lpb-inv", "lp-scan": "lpb-scan", "lp-gov": "lpb-gov",
+      "lp-cost": "lpb-cost", "lp-port": "lpb-port", "lp-compat": "lpb-compat", "lp-db": "lpb-db"
+    };
+    Object.entries(mapBadge).forEach(([nid, bid]) => {
+      const el = document.getElementById(bid);
+      const st = snaps[nid]?.status || "...";
+      if (el) {
+        el.textContent = st;
+        el.className = "lp-badge-mini " + _lpBadgeClass(st);
+      }
+    });
+    const ts = new Date((data.captured_at || Date.now() / 1000) * 1000).toLocaleTimeString();
+    const meta = document.getElementById("lpMetaText");
+    if (meta) {
+      meta.textContent = `Captured ${ts} · Sessions: ${(data.active_credentials || []).length} · Live Events: ${(data.live_events || []).length} · Audit Rows: ${data.stack?.sqlite_db?.tables?.audit_log ?? 0}. Click any box to inspect live condition & history.`;
+    }
+    selectLiveNode(lpSelectedNode);
+  } catch (e) {
+    document.getElementById("actionOut").textContent = JSON.stringify({ error: e.message }, null, 2);
   }
 }
 

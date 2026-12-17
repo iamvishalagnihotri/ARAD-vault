@@ -1439,3 +1439,462 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
             "data": {"logged_out": True, "cleared_redis_sid": sid},
         }
     raise HTTPException(status_code=400, detail=f"Unknown action: {action}")
+
+
+def _map_path_to_node(path: str, service: str) -> tuple[str, str]:
+    p = (path or "").lower()
+    if p.startswith("/auth/") or "okta" in p:
+        if "callback" in p or "login" in p or "logout" in p:
+            return "lp-okta", "Stage 3 (OIDC)"
+        return "lp-bff", "Stage 3 (BFF)"
+    if p.startswith("/api/auth"):
+        return "lp-compat", "Stage 3 (Compat)"
+    if p.startswith("/v1/inventory"):
+        return "lp-inv", "Stage 2/4"
+    if p.startswith("/v1/scanning"):
+        return "lp-scan", "Stage 2/4"
+    if p.startswith("/v1/governance"):
+        return "lp-gov", "Stage 2/4"
+    if p.startswith("/v1/cost"):
+        return "lp-cost", "Stage 2/4"
+    if p.startswith("/v1/portfolio"):
+        return "lp-port", "Stage 2/4"
+    if p.startswith("/v1/"):
+        return "lp-jwt", "Stage 4 (Gate 1)"
+    return ("lp-bff" if "bff" in service else "lp-jwt"), "Stage 1"
+
+
+def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
+    """Passively tail BFF & API logs (JSON/OTel spans/uvicorn) without touching ARAD."""
+    import os
+    import re
+
+    events: list[dict[str, Any]] = []
+    sources: list[str] = []
+    candidates: list[Path] = []
+
+    for env_key in ("ARAD_BFF_LOG", "ARAD_API_LOG"):
+        val = os.environ.get(env_key, "").strip()
+        if val and Path(val).exists():
+            candidates.append(Path(val))
+
+    if not candidates:
+        tasks_dir = Path.home() / ".gemini" / "antigravity" / "brain"
+        if tasks_dir.exists():
+            logs = sorted(
+                tasks_dir.glob("*/.system_generated/tasks/task-*.log"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for lf in logs[:12]:
+                try:
+                    head = lf.read_text(encoding="utf-8", errors="ignore")[:4000]
+                    if "uvicorn" in head.lower() and ("8000" in head or "8001" in head or "arad" in head.lower()):
+                        if "5175" not in head:
+                            candidates.append(lf)
+                except Exception:
+                    pass
+                if len(candidates) >= 4:
+                    break
+
+    uv_re = re.compile(r'INFO:\s+\S+\s+-\s+"(GET|POST|PUT|PATCH|DELETE|OPTIONS)\s+(\S+)\s+HTTP/[^"]+"\s+(\d{3})')
+    otel_block_re = re.compile(
+        r'"http\.method":\s*"([^"]+)"[^}]*?"http\.target":\s*"([^"]+)"[^}]*?"http\.status_code":\s*(\d{3})',
+        re.DOTALL,
+    )
+
+    for lf in candidates:
+        sources.append(lf.name)
+        try:
+            with lf.open("rb") as fh:
+                fh.seek(0, 2)
+                size = fh.tell()
+                fh.seek(max(0, size - 160_000))
+                chunk = fh.read().decode("utf-8", errors="ignore")
+        except Exception:
+            continue
+
+        svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"
+        for line in chunk.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            m = uv_re.search(s)
+            if m:
+                method, path, code_s = m.group(1), m.group(2), m.group(3)
+                if path == "/health" or path == "/v1/health":
+                    continue
+                node_id, stage = _map_path_to_node(path, svc)
+                events.append(
+                    {
+                        "source": lf.name,
+                        "service": svc,
+                        "method": method,
+                        "path": path,
+                        "status_code": int(code_s),
+                        "node_id": node_id,
+                        "stage": stage,
+                        "kind": "http",
+                    }
+                )
+                continue
+            if s.startswith("{") and '"message":' in s:
+                try:
+                    rec = json.loads(s)
+                    msg = str(rec.get("message", ""))
+                    if "HTTP" in msg or "Auth" in msg or "Proxy" in msg or "Login" in msg or "CSRF" in msg or "JWT" in msg:
+                        path = str(rec.get("path", ""))
+                        node_id, stage = _map_path_to_node(path, svc)
+                        events.append(
+                            {
+                                "timestamp": rec.get("timestamp"),
+                                "source": lf.name,
+                                "service": svc,
+                                "level": rec.get("level", "INFO"),
+                                "method": rec.get("method"),
+                                "path": path or None,
+                                "status_code": rec.get("status_code"),
+                                "node_id": node_id,
+                                "stage": stage,
+                                "message": msg,
+                                "kind": "log",
+                            }
+                        )
+                except Exception:
+                    pass
+
+        for om in otel_block_re.finditer(chunk):
+            method, target, code_s = om.group(1), om.group(2), om.group(3)
+            if target in ("/health", "/v1/health"):
+                continue
+            node_id, stage = _map_path_to_node(target, svc)
+            events.append(
+                {
+                    "source": lf.name,
+                    "service": svc,
+                    "method": method,
+                    "path": target,
+                    "status_code": int(code_s),
+                    "node_id": node_id,
+                    "stage": stage,
+                    "kind": "otel-span",
+                }
+            )
+
+    return {"log_sources": sources, "events": events[-limit:][::-1]}
+
+
+@app.get("/api/monitor/live-preview")
+async def live_preview() -> dict[str, Any]:
+    """Passive, read-only full-stack ARAD live preview for real Okta & app testing."""
+    import jwt as pyjwt
+    from core.settings import get_bff_settings, get_settings
+
+    # 1. Passive health checks (never mutates or calls /v1/* business routes)
+    async def _probe_get(url: str) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as hc:
+                r = await hc.get(url)
+                return {"online": r.status_code < 500, "status": r.status_code}
+        except Exception as exc:
+            return {"online": False, "error": str(exc)}
+
+    spa_5173 = await _probe_get("http://127.0.0.1:5173")
+    bff_8001 = await _probe_get(f"{BFF_URL}/health")
+    api_8000 = await _probe_get(f"{API_URL}/v1/health")
+
+    # 2. Passive Redis session & credential inspection (masked tokens, decoded JWT claims)
+    redis_connected = False
+    sessions: list[dict[str, Any]] = []
+    tokens_by_sid: dict[str, dict[str, Any]] = {}
+    raw_key_count = 0
+    try:
+        r = await _get_redis()
+        try:
+            redis_connected = bool(await r.ping())
+            keys = sorted(await r.keys("*bff:*"))
+            raw_key_count = len(keys)
+            for k in keys:
+                if ":bff:token:" in k:
+                    sid = k.split(":bff:token:", 1)[1]
+                    ttl = await r.ttl(k)
+                    raw = await r.get(k)
+                    tok_obj = json.loads(raw) if raw else {}
+                    acc = str(tok_obj.get("access_token", ""))
+                    claims: dict[str, Any] = {}
+                    if acc.count(".") == 2:
+                        try:
+                            claims = pyjwt.decode(acc, options={"verify_signature": False})
+                        except Exception:
+                            claims = {}
+                    tokens_by_sid[sid] = {
+                        "ttl_sec": ttl,
+                        "access_token_preview": f"{acc[:20]}..." if len(acc) > 20 else acc,
+                        "has_refresh_token": bool(tok_obj.get("refresh_token")),
+                        "expires_at": tok_obj.get("expires_at"),
+                        "jwt_claims": {
+                            k2: claims.get(k2)
+                            for k2 in ("sub", "uid", "email", "iss", "aud", "scp", "exp", "iat")
+                            if k2 in claims
+                        },
+                    }
+            for k in keys:
+                if ":bff:session:" in k:
+                    sid = k.split(":bff:session:", 1)[1]
+                    ttl = await r.ttl(k)
+                    raw = await r.get(k)
+                    sess_obj = json.loads(raw) if raw else {}
+                    pkce = sess_obj.get("pkce") if isinstance(sess_obj.get("pkce"), dict) else None
+                    sessions.append(
+                        {
+                            "redis_key": k,
+                            "session_id_preview": f"{sid[:12]}..." if len(sid) > 12 else sid,
+                            "ttl_sec": ttl,
+                            "user_id": sess_obj.get("user_id"),
+                            "role": sess_obj.get("role"),
+                            "scopes_count": len(sess_obj.get("scopes") or []),
+                            "scopes": sess_obj.get("scopes") or [],
+                            "pkce_in_progress": bool(pkce),
+                            "pkce_flow": pkce.get("flow") if pkce else None,
+                            "token": tokens_by_sid.get(sid),
+                        }
+                    )
+        finally:
+            await r.aclose()
+    except Exception as exc:
+        redis_connected = False
+
+    # 3. Passive SQLite audit & table counts
+    db_counts = _db_counts()
+    audit_rows: list[dict[str, Any]] = []
+    users_rows: list[dict[str, Any]] = []
+    if ARAD_DB_PATH.exists():
+        try:
+            audit_rows = _query_db(
+                "SELECT id, ts, actor, action, entity_type, entity_id, detail "
+                "FROM audit_log ORDER BY id DESC LIMIT 25"
+            )
+            users_rows = _query_db("SELECT email, name, role, active FROM users ORDER BY id ASC")
+        except Exception:
+            pass
+
+    # 4. Passive OIDC settings & live log tail
+    s = get_settings()
+    b = get_bff_settings()
+    log_data = _tail_arad_logs(limit=50)
+    events = log_data["events"]
+
+    def _hist_for(node_id: str) -> list[dict[str, Any]]:
+        return [e for e in events if e.get("node_id") == node_id][:12]
+
+    active_user = sessions[0]["user_id"] if sessions else None
+    active_role = sessions[0]["role"] if sessions else None
+
+    node_snapshots = {
+        "lp-user": {
+            "title": "Engineer Browser & Okta Passkey",
+            "stage": "Stage 3 (Client / Passkey)",
+            "tech": "Browser + Okta Verify / WebAuthn Passkey",
+            "status": "ACTIVE" if sessions else "IDLE",
+            "live_condition": {
+                "active_browser_sessions": len(sessions),
+                "active_user": active_user,
+                "active_role": active_role,
+                "login_entry_url": f"{BFF_URL}/auth/login",
+            },
+            "recent_history": audit_rows[:8],
+        },
+        "lp-spa": {
+            "title": "React SPA Frontend",
+            "stage": "Stage 3 (Frontend :5173)",
+            "tech": "React + Vite (:5173) / Monitor (:5175)",
+            "status": "ONLINE" if spa_5173.get("online") else "STANDBY",
+            "live_condition": {
+                "spa_5173": spa_5173,
+                "frontend_url_configured": b.FRONTEND_URL,
+                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [b.FRONTEND_URL])),
+            },
+            "recent_history": _hist_for("lp-spa"),
+        },
+        "lp-edge": {
+            "title": "Edge / CORS + B12 CSRF Guard",
+            "stage": "Stage 3C / 4C (Edge Security)",
+            "tech": "CORS Middleware + X-CSRF-Token Header Check",
+            "status": "ACTIVE" if bff_8001.get("online") else "OFFLINE",
+            "live_condition": {
+                "csrf_protected_methods": ["POST", "PUT", "PATCH", "DELETE"],
+                "required_header": "X-CSRF-Token",
+                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [b.FRONTEND_URL])),
+            },
+            "recent_history": [e for e in events if e.get("status_code") in (403, 401)][:10],
+        },
+        "lp-bff": {
+            "title": "ARAD BFF Pod (:8001)",
+            "stage": "Stage 3 (BFF Proxy & Session)",
+            "tech": "FastAPI APP_TYPE=bff + BFFSessionMiddleware + httpx Proxy",
+            "status": "ONLINE" if bff_8001.get("online") else "OFFLINE",
+            "live_condition": {
+                "health": bff_8001,
+                "auth_mode": s.auth_mode,
+                "env": s.env,
+                "api_upstream_url": b.API_UPSTREAM_URL,
+                "active_sessions": len(sessions),
+            },
+            "recent_history": _hist_for("lp-bff") or events[:10],
+        },
+        "lp-okta": {
+            "title": "Okta OIDC Identity Provider",
+            "stage": "Stage 3 (PKCE S256 + Two-Step Login)",
+            "tech": "Okta Authorization Server + PKCE S256 + JWKS",
+            "status": "CONFIGURED" if (s.common.OKTA_ISSUER and b.OKTA_CLIENT_ID) else "DEV-MODE",
+            "live_condition": {
+                "auth_mode": s.auth_mode,
+                "okta_issuer": s.common.OKTA_ISSUER or "(not set — dev mode)",
+                "okta_client_id_set": bool(b.OKTA_CLIENT_ID),
+                "okta_redirect_uri": b.OKTA_REDIRECT_URI,
+                "expected_audience": s.common.EXPECTED_AUDIENCE,
+                "pkce_pending_sessions": [x for x in sessions if x.get("pkce_in_progress")],
+            },
+            "recent_history": _hist_for("lp-okta"),
+        },
+        "lp-redis": {
+            "title": "Redis Session & Token Store (:6379)",
+            "stage": "Stage 3 (Encrypted Cookie -> Redis)",
+            "tech": "Redis (:6379) · bff:session:* + bff:token:* (8h TTL)",
+            "status": "ONLINE" if redis_connected else "OFFLINE",
+            "live_condition": {
+                "connected": redis_connected,
+                "total_bff_keys": raw_key_count,
+                "active_sessions": sessions,
+            },
+            "recent_history": sessions,
+        },
+        "lp-jwt": {
+            "title": "API Middleware: JWTValidator (4A) + Gate 1 (4B)",
+            "stage": "Stage 4A / 4B (API AuthZ)",
+            "tech": "RS256 JWKS JWTValidator + FGAAuthMiddleware + require_scope",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "api_health": api_8000,
+                "auth_mode": s.auth_mode,
+                "expected_audience": s.common.EXPECTED_AUDIENCE,
+                "active_token_scopes": sessions[0]["scopes"] if sessions else [],
+            },
+            "recent_history": _hist_for("lp-jwt"),
+        },
+        "lp-fga": {
+            "title": "OpenFGA Gate 2 (Stage 5 ReBAC)",
+            "stage": "Stage 5 (Planned)",
+            "tech": "OpenFGA Tuple Store (Fine-Grained Resource AuthZ)",
+            "status": "PLANNED",
+            "live_condition": {
+                "gate_1_scope_check": "ACTIVE",
+                "gate_2_openfga": "STAGE 5 (not yet enabled; admins pass Gate 1 via arad.* scopes)",
+            },
+            "recent_history": [],
+        },
+        "lp-inv": {
+            "title": "Inventory Domain API",
+            "stage": "Stage 2 / 4 (/v1/inventory/*)",
+            "tech": "FastAPI Router · arad.inventory:read/write/admin",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "prefix": "/v1/inventory",
+                "applications_count": db_counts.get("tables", {}).get("applications", 0),
+            },
+            "recent_history": _hist_for("lp-inv"),
+        },
+        "lp-scan": {
+            "title": "Scanning Domain API",
+            "stage": "Stage 2 / 4 (/v1/scanning/*)",
+            "tech": "FastAPI Router · arad.scanning:read/write/admin",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "prefix": "/v1/scanning",
+                "scans_count": db_counts.get("tables", {}).get("scans", 0),
+                "findings_count": db_counts.get("tables", {}).get("findings", 0),
+            },
+            "recent_history": _hist_for("lp-scan"),
+        },
+        "lp-gov": {
+            "title": "Governance Domain API",
+            "stage": "Stage 2 / 4 (/v1/governance/*)",
+            "tech": "FastAPI Router · arad.governance:read/write/admin + arad.audit:read",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "prefix": "/v1/governance",
+                "promotion_requests_count": db_counts.get("tables", {}).get("promotion_requests", 0),
+            },
+            "recent_history": _hist_for("lp-gov"),
+        },
+        "lp-cost": {
+            "title": "Cost Domain API",
+            "stage": "Stage 2 / 4 (/v1/cost/*)",
+            "tech": "FastAPI Router · arad.cost:read/write/admin",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "prefix": "/v1/cost",
+                "cost_daily_count": db_counts.get("tables", {}).get("cost_daily", 0),
+            },
+            "recent_history": _hist_for("lp-cost"),
+        },
+        "lp-port": {
+            "title": "Portfolio Domain API",
+            "stage": "Stage 2 / 4 (/v1/portfolio/*)",
+            "tech": "FastAPI Router · arad.portfolio:read",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {
+                "prefix": "/v1/portfolio",
+                "applications_count": db_counts.get("tables", {}).get("applications", 0),
+            },
+            "recent_history": _hist_for("lp-port"),
+        },
+        "lp-compat": {
+            "title": "Auth Compat Router",
+            "stage": "Stage 3 (/api/auth/*)",
+            "tech": "Legacy Auth Compat Bridge",
+            "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
+            "live_condition": {"prefix": "/api/auth"},
+            "recent_history": _hist_for("lp-compat"),
+        },
+        "lp-db": {
+            "title": "SQLite / PostgreSQL Persistence",
+            "stage": "Stage 1–4 (arad.db)",
+            "tech": "SQLAlchemy + Alembic (users, apps, scans, audit_log)",
+            "status": "ONLINE" if db_counts.get("exists") else "MISSING",
+            "live_condition": {
+                "tables": db_counts.get("tables", {}),
+                "users": users_rows,
+            },
+            "recent_history": audit_rows[:12],
+        },
+        "lp-otel": {
+            "title": "OpenTelemetry & Audit Telemetry",
+            "stage": "Stage 1–4 (Observability)",
+            "tech": "OTel Spans + Structured JSON Logs + audit_log",
+            "status": "ACTIVE" if log_data["log_sources"] else "STANDBY",
+            "live_condition": {
+                "tailed_log_files": log_data["log_sources"],
+                "captured_events": len(events),
+                "audit_log_rows": db_counts.get("tables", {}).get("audit_log", 0),
+            },
+            "recent_history": events[:15],
+        },
+    }
+
+    return {
+        "captured_at": time.time(),
+        "passive_only": True,
+        "stack": {
+            "spa_5173": spa_5173,
+            "bff_8001": bff_8001,
+            "api_8000": api_8000,
+            "redis_6379": redis_connected,
+            "sqlite_db": db_counts,
+        },
+        "active_credentials": sessions,
+        "audit_history": audit_rows,
+        "live_events": events,
+        "log_sources": log_data["log_sources"],
+        "node_snapshots": node_snapshots,
+    }
