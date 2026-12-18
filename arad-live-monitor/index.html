@@ -324,9 +324,15 @@ body{
 .lay-btn.active{background:var(--c-bff);border-color:var(--c-bff);color:#fff}
 .demo-plane{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;align-items:flex-start}
 .demo-plane.layout-3col .out-panel{flex:1 1 calc(33.33% - 10px)}
+.demo-plane.layout-4col .out-panel{flex:1 1 calc(25% - 10px)}
 .demo-plane.layout-2col .out-panel{flex:1 1 calc(50% - 10px)}
+.demo-plane.layout-2x2 .out-panel{flex:1 1 calc(50% - 10px);height:270px}
 .demo-plane.layout-stack .out-panel{flex:1 1 100%}
 .demo-plane.layout-split .out-panel{flex:1 1 calc(50% - 10px);height:340px}
+.demo-plane.layout-compact .out-panel{flex:1 1 calc(33.33% - 10px);height:210px}
+.demo-plane.layout-term .out-panel{flex:1 1 calc(33.33% - 10px);height:250px}
+.demo-plane.layout-term #boxTerm{flex:1 1 100%;height:230px}
+#boxTerm pre{background:#0b1020;color:#d6e2ff;border-radius:6px;padding:10px 12px}
 .stage-flows{margin-top:10px;display:flex;flex-direction:column;gap:8px}
 .flow-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:var(--bg);border:1px solid var(--border-soft);width:100%}
 .flow-tag{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;background:color-mix(in srgb,var(--c-bff) 14%,transparent);color:var(--c-bff);white-space:nowrap}
@@ -617,13 +623,6 @@ pre{
         </div>
       </div>
     </div>
-    <div class="lp-term-panel" id="lpTerminalPanel">
-      <div class="lp-term-head">
-        <span><i class="fa-solid fa-terminal"></i> LIVE ARAD TERMINAL FEED (BFF + API REQUESTS)</span>
-        <span id="lpTermMeta" style="opacity:.8">0 lines</span>
-      </div>
-      <pre class="lp-term-pre" id="lpTerminalOut">Waiting for live ARAD requests...</pre>
-    </div>
   </div>
 
   <!-- Spatial Architecture Diagram -->
@@ -687,13 +686,6 @@ pre{
         </div>
       </div>
     </div>
-    <div class="lp-term-panel" id="lpTerminalPanel">
-      <div class="lp-term-head">
-        <span><i class="fa-solid fa-terminal"></i> LIVE ARAD TERMINAL FEED (BFF + API REQUESTS)</span>
-        <span id="lpTermMeta" style="opacity:.8">0 lines</span>
-      </div>
-      <pre class="lp-term-pre" id="lpTerminalOut">Waiting for live ARAD requests...</pre>
-    </div>
   </div>
 
   <!-- Window Layout Controls + Live Demo Plane -->
@@ -701,9 +693,13 @@ pre{
     <div class="plane-bar-left">
       <span class="plane-bar-title">WINDOW LAYOUT</span>
       <button class="lay-btn active" data-layout="layout-3col" onclick="setWindowLayout('layout-3col')"><i class="fa-solid fa-table-columns"></i> 3-Col</button>
+      <button class="lay-btn" data-layout="layout-4col" onclick="setWindowLayout('layout-4col')"><i class="fa-solid fa-grip"></i> 4-Col</button>
       <button class="lay-btn" data-layout="layout-2col" onclick="setWindowLayout('layout-2col')"><i class="fa-solid fa-border-all"></i> 2-Col</button>
-      <button class="lay-btn" data-layout="layout-stack" onclick="setWindowLayout('layout-stack')"><i class="fa-solid fa-bars"></i> Stack</button>
+      <button class="lay-btn" data-layout="layout-2x2" onclick="setWindowLayout('layout-2x2')"><i class="fa-solid fa-th-large"></i> 2x2 Grid</button>
       <button class="lay-btn" data-layout="layout-split" onclick="setWindowLayout('layout-split')"><i class="fa-solid fa-columns"></i> Split 50/50</button>
+      <button class="lay-btn" data-layout="layout-term" onclick="setWindowLayout('layout-term')"><i class="fa-solid fa-terminal"></i> Wide Term</button>
+      <button class="lay-btn" data-layout="layout-compact" onclick="setWindowLayout('layout-compact')"><i class="fa-solid fa-compress"></i> Compact</button>
+      <button class="lay-btn" data-layout="layout-stack" onclick="setWindowLayout('layout-stack')"><i class="fa-solid fa-bars"></i> Stack</button>
     </div>
     <button class="lay-btn" onclick="resetWindowLayout()" title="Reset window sizes and layout"><i class="fa-solid fa-rotate-left"></i> Reset</button>
   </div>
@@ -731,6 +727,14 @@ pre{
         <div class="out-head-right"><span class="pill info" id="sessionPill">CHECKING</span><button class="expand-btn" onclick="toggleMax('boxSess')" title="Expand">&#x2922;</button></div>
       </div>
       <pre id="sessionOut">Loading...</pre>
+    </div>
+    <div class="out-panel" id="boxTerm">
+      <div class="corner-handle nw"></div><div class="corner-handle ne"></div><div class="corner-handle sw"></div><div class="corner-handle se"></div>
+      <div class="out-head">
+        <span><i class="fa-solid fa-terminal"></i> Live ARAD Terminal Feed</span>
+        <div class="out-head-right"><span class="pill info" id="lpTermMeta">0 req</span><button class="expand-btn" onclick="toggleMax('boxTerm')" title="Expand">&#x2922;</button></div>
+      </div>
+      <pre id="lpTerminalOut">Waiting for live ARAD requests...</pre>
     </div>
   </div>
 
@@ -1180,9 +1184,11 @@ function clearFlow() {
 
 const LAYOUT_STORAGE_KEY = "arad_monitor_layout_v1";
 
+const ALL_LAYOUTS = ["layout-3col","layout-4col","layout-2col","layout-2x2","layout-stack","layout-split","layout-compact","layout-term"];
+
 function saveWindowState(overrideLayout) {
   const plane = document.getElementById("demoPlane");
-  const currentLayout = overrideLayout || ["layout-3col","layout-2col","layout-stack","layout-split"].find(c => plane.classList.contains(c)) || "layout-3col";
+  const currentLayout = overrideLayout || ALL_LAYOUTS.find(c => plane.classList.contains(c)) || "layout-3col";
   const sizes = {};
   document.querySelectorAll(".out-panel").forEach(p => {
     if (p.style.width || p.style.height) {
@@ -1194,7 +1200,7 @@ function saveWindowState(overrideLayout) {
 
 function setWindowLayout(layoutClass, skipSave = false) {
   const plane = document.getElementById("demoPlane");
-  plane.classList.remove("layout-3col","layout-2col","layout-stack","layout-split");
+  plane.classList.remove(...ALL_LAYOUTS);
   plane.classList.add(layoutClass);
   document.querySelectorAll(".lay-btn[data-layout]").forEach(b => {
     b.classList.toggle("active", b.dataset.layout === layoutClass);
