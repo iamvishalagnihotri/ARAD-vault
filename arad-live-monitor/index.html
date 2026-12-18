@@ -223,6 +223,7 @@ body{
 .access-pipe{display:flex;align-items:flex-start}
 
 .node{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:90px;opacity:.55;transition:opacity .2s;cursor:pointer}
+.node.ready{opacity:.82}
 .node.active{opacity:1}
 .tile{
   width:60px;height:60px;border-radius:12px;display:flex;align-items:center;justify-content:center;
@@ -976,8 +977,17 @@ function selectLiveNode(nodeId) {
   const ok = ["ONLINE","ACTIVE","CONFIGURED"].includes(snap.status);
   p.className = "pill " + (ok ? "pass" : snap.status === "OFFLINE" ? "fail" : "info");
   p.textContent = snap.status || "INFO";
+  const lastNode = lpLatestData.last_hit_node || null;
+  const lastPath = lpLatestData.last_hit_path || "";
+  const recentSet = new Set(lpLatestData._recent_hits || []);
   document.getElementById("actionOut").textContent = JSON.stringify({
     node: nodeId,
+    triggered_by_last_click: {
+      this_box_affected: recentSet.has(nodeId),
+      last_hit_node: lastNode,
+      last_hit_path: lastPath,
+      top_terminal_line: (lpLatestData.terminal_lines || [])[0] || null
+    },
     stage: snap.stage,
     tech: snap.tech,
     status: snap.status,
@@ -1027,6 +1037,7 @@ async function refreshLivePreview() {
     if (lastNode) {
       recentHits.add(lastNode);
       recentHits.add("lp-spa");
+      recentHits.add("lp-edge");
       recentHits.add("lp-bff");
       if (hasAuthUser) recentHits.add("lp-user");
       if (lastPath.startsWith("/v1/")) {
@@ -1042,19 +1053,23 @@ async function refreshLivePreview() {
       recentHits.add("lp-user");
       recentHits.add("lp-redis");
     }
+    data._recent_hits = Array.from(recentHits);
     Object.entries(mapBadge).forEach(([nid, bid]) => {
       const el = document.getElementById(bid);
       const nodeEl = document.getElementById(nid);
       const mainEl = document.getElementById(nid.replace(/^lp-/, "n-"));
       const st = snaps[nid]?.status || "...";
       const isUp = ["ONLINE", "ACTIVE", "CONFIGURED"].includes(st);
+      const isHit = recentHits.has(nid);
       if (nodeEl) {
-        nodeEl.classList.toggle("active", isUp);
-        nodeEl.classList.toggle("live-hit", recentHits.has(nid));
+        nodeEl.classList.toggle("ready", isUp && !isHit);
+        nodeEl.classList.toggle("active", isHit);
+        nodeEl.classList.toggle("live-hit", isHit);
       }
       if (mainEl) {
-        mainEl.classList.toggle("active", isUp);
-        mainEl.classList.toggle("live-hit", recentHits.has(nid));
+        mainEl.classList.toggle("ready", isUp && !isHit);
+        mainEl.classList.toggle("active", isHit);
+        mainEl.classList.toggle("live-hit", isHit);
       }
       if (el) {
         el.textContent = st;
@@ -1068,17 +1083,17 @@ async function refreshLivePreview() {
     if (apiPodLbl) apiPodLbl.textContent = `ARAD FULL-STACK API & AUTHZ POD (APP_TYPE=api ${activeAuthMode === "oidc" ? ":8001" : ":8000"})`;
 
     const hasDomainHit = ["lp-inv","lp-scan","lp-gov","lp-cost","lp-port"].some(id => recentHits.has(id));
-    const hasBffHit = hasAuthUser || hasDomainHit || recentHits.has("lp-bff") || recentHits.has("lp-compat");
+    const hasAuthHit = recentHits.has("lp-okta") || recentHits.has("lp-redis");
     const setLpArrow = (id, on) => document.getElementById(id)?.classList.toggle("lit", Boolean(on));
-    setLpArrow("lpf-user-spa", hasAuthUser || data.stack?.spa_5173?.online);
-    setLpArrow("lpf-spa-edge", data.stack?.spa_5173?.online && snaps["lp-bff"]?.status === "ONLINE");
-    setLpArrow("lpf-edge-bff", hasBffHit || snaps["lp-bff"]?.status === "ONLINE");
-    setLpArrow("lpf-bff-plat", hasAuthUser || recentHits.has("lp-okta") || recentHits.has("lp-otel"));
+    setLpArrow("lpf-user-spa", Boolean(lastNode));
+    setLpArrow("lpf-spa-edge", Boolean(lastNode));
+    setLpArrow("lpf-edge-bff", Boolean(lastNode));
+    setLpArrow("lpf-bff-plat", hasAuthHit);
     setLpArrow("lpf-bff-bus", hasDomainHit || recentHits.has("lp-jwt"));
     setLpArrow("lp-bus", hasDomainHit || recentHits.has("lp-jwt"));
-    setLpArrow("lpf-bus-authz", hasDomainHit || recentHits.has("lp-jwt"));
+    setLpArrow("lpf-bus-authz", recentHits.has("lp-jwt") || recentHits.has("lp-fga"));
     setLpArrow("lpf-bus-core", hasDomainHit);
-    setLpArrow("lpf-bus-db", hasDomainHit || recentHits.has("lp-compat") || recentHits.has("lp-db"));
+    setLpArrow("lpf-bus-db", recentHits.has("lp-db") || recentHits.has("lp-compat"));
 
     const ts = new Date((data.captured_at || Date.now() / 1000) * 1000).toLocaleTimeString();
     const meta = document.getElementById("lpMetaText");
@@ -1102,7 +1117,9 @@ async function refreshLivePreview() {
       termOut.textContent = termLines.length ? termLines.join("\n") : "Waiting for live ARAD requests (click around http://localhost:5173)...";
       termOut.scrollTop = 0;
     }
-    selectLiveNode(lpSelectedNode);
+    if (activeTab === "live") {
+      selectLiveNode(lpSelectedNode);
+    }
   } catch (e) {
     document.getElementById("actionOut").textContent = JSON.stringify({ error: e.message }, null, 2);
   }
