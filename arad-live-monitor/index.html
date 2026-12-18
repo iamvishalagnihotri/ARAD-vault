@@ -389,10 +389,10 @@ pre{
     <div class="tab-bar">
       <button class="tab-btn active" onclick="filterStage('home', this)"><i class="fa-solid fa-house"></i> Home</button>
       <button class="tab-btn" onclick="filterStage('live', this)"><i class="fa-solid fa-satellite-dish"></i> Live Preview</button>
-      <button class="tab-btn" onclick="filterStage('1', this)">Stage 1</button>
-      <button class="tab-btn" onclick="filterStage('2', this)">Stage 2</button>
-      <button class="tab-btn" onclick="filterStage('3', this)">Stage 3</button>
-      <button class="tab-btn" onclick="filterStage('4', this)">Stage 4</button>
+      <button class="tab-btn dev-only-tab" onclick="filterStage('1', this)">Stage 1</button>
+      <button class="tab-btn dev-only-tab" onclick="filterStage('2', this)">Stage 2</button>
+      <button class="tab-btn dev-only-tab" onclick="filterStage('3', this)">Stage 3</button>
+      <button class="tab-btn dev-only-tab" onclick="filterStage('4', this)">Stage 4</button>
       <button class="tab-btn" onclick="filterStage('db', this)">Database &amp; Redis</button>
       <button class="tab-btn" onclick="filterStage('all', this)">All</button>
       <div class="tab-right">
@@ -419,6 +419,7 @@ pre{
           <button class="test-box" id="homeLoginBtn" onclick="homeSignIn(this)"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Open Login / Dev Sign-In</button>
           <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-core)"></i> GET /auth/me</button>
           <button class="test-box" onclick="runBox(this, openOktaLogin)"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Open Okta Login</button>
+          <button class="test-box" onclick="window.open(activeAuthMode === 'oidc' ? 'http://localhost:5173' : 'http://127.0.0.1:5173', '_blank')"><i class="fa-brands fa-react" style="color:var(--c-core)"></i> Open Website (:5173)</button>
           <button class="test-box" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
         </div>
 
@@ -558,11 +559,11 @@ pre{
         <div class="flow lit" id="lpf-spa-edge"><span class="flow-label">CSRF/CORS</span><span class="flow-line"></span></div>
         <div class="node lp-node" id="lp-edge" onclick="selectLiveNode('lp-edge')"><div class="tile t-compat"><i class="fa-solid fa-filter"></i></div><div class="node-label">Edge Guard</div><div class="node-sub">B12/X2</div><span class="lp-badge-mini" id="lpb-edge">ACTIVE</span></div>
         <div class="flow lit" id="lpf-edge-bff"><span class="flow-label">bff.sid</span><span class="flow-line"></span></div>
-        <div class="node lp-node" id="lp-bff" onclick="selectLiveNode('lp-bff')"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub">:8001</div><span class="lp-badge-mini" id="lpb-bff">...</span></div>
+        <div class="node lp-node" id="lp-bff" onclick="selectLiveNode('lp-bff')"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub" id="lpBffPortSub">:8001</div><span class="lp-badge-mini" id="lpb-bff">...</span></div>
       </div>
 
       <div class="platform-zone">
-        <div class="platform-thread-wrap lit"><span class="platform-thread"></span></div>
+        <div class="platform-thread-wrap" id="lpf-bff-plat"><span class="platform-thread"></span></div>
         <div class="card" style="width:420px;margin-top:4px">
           <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Auth, Credentials &amp; Session Store</h3></div>
           <div class="card-body">
@@ -576,14 +577,14 @@ pre{
       </div>
     </div>
 
-    <div class="flow lit" style="padding-top:24px;min-width:54px"><span class="flow-label">RS256 JWT</span><span class="flow-line" style="width:52px"></span></div>
-    <div class="bus lit"><div class="spine"></div><div class="joint" style="top:118px"></div><div class="joint" style="top:315px"></div></div>
+    <div class="flow" id="lpf-bff-bus" style="padding-top:24px;min-width:54px"><span class="flow-label">RS256 JWT</span><span class="flow-line" style="width:52px"></span></div>
+    <div class="bus" id="lp-bus"><div class="spine"></div><div class="joint" style="top:118px"></div><div class="joint" style="top:315px"></div></div>
 
     <div style="flex:1;display:flex;flex-direction:column;gap:18px">
       <div class="eks-zone">
-        <div class="eks-label">ARAD FULL-STACK API &amp; AUTHZ POD (APP_TYPE=api :8000)</div>
+        <div class="eks-label" id="lpApiPodLabel">ARAD FULL-STACK API &amp; AUTHZ POD (APP_TYPE=api :8000)</div>
         <div class="svc-row">
-          <div class="branch lit"><span class="flow-label">Gate 1/2</span><span class="flow-line"></span></div>
+          <div class="branch" id="lpf-bus-authz"><span class="flow-label">Gate 1/2</span><span class="flow-line"></span></div>
           <div class="card">
             <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Middleware &amp; AuthZ Pipeline</h3></div>
             <div class="card-body">
@@ -595,7 +596,7 @@ pre{
           </div>
         </div>
         <div class="svc-row">
-          <div class="branch lit"><span class="flow-label">/v1/*</span><span class="flow-line"></span></div>
+          <div class="branch" id="lpf-bus-core"><span class="flow-label">/v1/*</span><span class="flow-line"></span></div>
           <div class="card">
             <div class="card-head"><span class="dot" style="background:var(--c-core)"></span><h3 style="color:var(--c-core)">Core Domain APIs</h3><span class="count">Click any box for live state &amp; history</span></div>
             <div class="card-body">
@@ -610,7 +611,7 @@ pre{
           </div>
         </div>
         <div class="svc-row">
-          <div class="branch lit"><span class="flow-label">Compat / DB</span><span class="flow-line"></span></div>
+          <div class="branch" id="lpf-bus-db"><span class="flow-label">Compat / DB</span><span class="flow-line"></span></div>
           <div class="card">
             <div class="card-head"><span class="dot" style="background:var(--c-support)"></span><h3 style="color:var(--c-support)">Auth Compat &amp; Persistence</h3></div>
             <div class="card-body">
@@ -1007,7 +1008,8 @@ async function refreshLivePreview() {
       "lp-cost": "lpb-cost", "lp-port": "lpb-port", "lp-compat": "lpb-compat", "lp-db": "lpb-db"
     };
     const recentHits = new Set((data.live_events || []).slice(0, 8).map(e => e.node_id).filter(Boolean));
-    if ((data.active_credentials || []).some(s => s.user_id)) {
+    const hasAuthUser = (data.active_credentials || []).some(s => s.user_id);
+    if (hasAuthUser) {
       recentHits.add("lp-user");
       recentHits.add("lp-redis");
     }
@@ -1026,6 +1028,25 @@ async function refreshLivePreview() {
         el.className = "lp-badge-mini " + _lpBadgeClass(st);
       }
     });
+
+    const bffPortSub = document.getElementById("lpBffPortSub");
+    const apiPodLbl = document.getElementById("lpApiPodLabel");
+    if (bffPortSub) bffPortSub.textContent = activeAuthMode === "oidc" ? ":8000" : ":8001";
+    if (apiPodLbl) apiPodLbl.textContent = `ARAD FULL-STACK API & AUTHZ POD (APP_TYPE=api ${activeAuthMode === "oidc" ? ":8001" : ":8000"})`;
+
+    const hasDomainHit = ["lp-inv","lp-scan","lp-gov","lp-cost","lp-port"].some(id => recentHits.has(id));
+    const hasBffHit = hasAuthUser || hasDomainHit || recentHits.has("lp-bff") || recentHits.has("lp-compat");
+    const setLpArrow = (id, on) => document.getElementById(id)?.classList.toggle("lit", Boolean(on));
+    setLpArrow("lpf-user-spa", hasAuthUser || data.stack?.spa_5173?.online);
+    setLpArrow("lpf-spa-edge", data.stack?.spa_5173?.online && snaps["lp-bff"]?.status === "ONLINE");
+    setLpArrow("lpf-edge-bff", hasBffHit || snaps["lp-bff"]?.status === "ONLINE");
+    setLpArrow("lpf-bff-plat", hasAuthUser || recentHits.has("lp-okta") || recentHits.has("lp-otel"));
+    setLpArrow("lpf-bff-bus", hasDomainHit || recentHits.has("lp-jwt"));
+    setLpArrow("lp-bus", hasDomainHit || recentHits.has("lp-jwt"));
+    setLpArrow("lpf-bus-authz", hasDomainHit || recentHits.has("lp-jwt"));
+    setLpArrow("lpf-bus-core", hasDomainHit);
+    setLpArrow("lpf-bus-db", hasDomainHit || recentHits.has("lp-compat") || recentHits.has("lp-db"));
+
     const ts = new Date((data.captured_at || Date.now() / 1000) * 1000).toLocaleTimeString();
     const meta = document.getElementById("lpMetaText");
     const liveUsers = (data.active_credentials || []).filter(s => s.user_id);
@@ -1035,7 +1056,10 @@ async function refreshLivePreview() {
       oidcBox.textContent = liveEmail ? `LIVE OKTA: ${liveEmail} (${liveUsers[0]?.role || "user"})` : "LIVE OKTA: Not signed in";
     }
     if (meta) {
-      meta.textContent = `Captured ${ts} · Sessions: ${(data.active_credentials || []).length} · Live Events: ${(data.live_events || []).length} · Audit Rows: ${data.stack?.sqlite_db?.tables?.audit_log ?? 0}. Click any box to inspect live condition & history.`;
+      const tbls = data.stack?.sqlite_db?.tables || {};
+      const lastEv = (data.live_events || [])[0];
+      const lastTxt = lastEv?.path ? ` · Last: ${lastEv.method || ""} ${lastEv.path} (${lastEv.status_code || ""})` : "";
+      meta.textContent = `Live Website (:5173 ${data.stack?.spa_5173?.online ? "ON" : "OFF"}) · User: ${liveEmail || "none"} · Apps: ${tbls.applications ?? 0} · Scans: ${tbls.scans ?? 0} · Findings: ${tbls.findings ?? 0}${lastTxt} · ${ts}`;
     }
     const termOut = document.getElementById("lpTerminalOut");
     const termMeta = document.getElementById("lpTermMeta");
@@ -1357,6 +1381,13 @@ function syncAuthModeUi(mode, bffUrl, apiUrl) {
   if (homeSelect) homeSelect.style.display = isOidc ? "none" : "";
   if (homeLoginBtn) homeLoginBtn.style.display = isOidc ? "none" : "";
   if (oidcBox) oidcBox.style.display = isOidc ? "" : "none";
+  document.querySelectorAll(".dev-only-tab").forEach(t => {
+    t.style.display = isOidc ? "none" : "";
+  });
+  if (isOidc && ["1","2","3","4"].includes(activeTab)) {
+    const homeBtn = document.querySelector(".tab-btn[onclick*=\"'home'\"]");
+    if (homeBtn) filterStage("home", homeBtn);
+  }
   if (!btn) return;
   btn.classList.remove("switching");
   if (activeAuthMode === "oidc") {
