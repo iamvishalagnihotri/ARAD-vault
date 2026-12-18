@@ -369,6 +369,82 @@ async def set_auth_mode(req: AuthModeRequest) -> dict[str, Any]:
     return await _switch_auth_mode(req.mode)
 
 
+@app.get("/api/monitor/review-verify")
+async def review_verify() -> dict[str, Any]:
+    """Verify Nawaz review items: git push + 8b83ad5, OpenFGA real vs in-memory log, and BFF /api/* removal."""
+    head_sha = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=str(ARAD_ROOT), text=True
+    ).strip()
+    origin_sha = subprocess.check_output(
+        ["git", "rev-parse", "--short", "origin/dev-vishal"], cwd=str(ARAD_ROOT), text=True
+    ).strip()
+    has_8b83ad5 = (
+        subprocess.run(
+            ["git", "merge-base", "--is-ancestor", "8b83ad5", "HEAD"],
+            cwd=str(ARAD_ROOT),
+            check=False,
+        ).returncode
+        == 0
+    )
+
+    compose_txt = (ARAD_ROOT / "docker-compose.yml").read_text(encoding="utf-8", errors="ignore")
+    compose_has_openfga = "openfga" in compose_txt.lower()
+    fga_log_line = None
+    tasks_dir = Path.home() / ".gemini" / "antigravity" / "brain"
+    if tasks_dir.exists():
+        for lf in sorted(
+            tasks_dir.glob("*/.system_generated/tasks/task-*.log"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[:12]:
+            txt = lf.read_text(encoding="utf-8", errors="ignore")[:8000]
+            if "services.auth.fga.client" in txt:
+                for line in txt.splitlines():
+                    if "services.auth.fga.client" in line:
+                        fga_log_line = line.strip()
+                        break
+            if fga_log_line:
+                break
+
+    try:
+        r_api_me = await _bff_client.get("/api/me")
+        bff_api_me_status = r_api_me.status_code
+    except Exception:
+        bff_api_me_status = None
+    try:
+        r_auth_me = await _bff_client.get("/auth/me")
+        bff_auth_me_status = r_auth_me.status_code
+    except Exception:
+        bff_auth_me_status = None
+
+    web_api_refs = []
+    for p in list((ARAD_ROOT / "web" / "src").rglob("*.ts*")) + [ARAD_ROOT / "web" / "vite.config.ts"]:
+        if p.exists() and "/api/" in p.read_text(encoding="utf-8", errors="ignore"):
+            web_api_refs.append(str(p.relative_to(ARAD_ROOT)))
+
+    return {
+        "git_sync": {
+            "head": head_sha,
+            "origin_dev_vishal": origin_sha,
+            "pushed_in_sync": head_sha == origin_sha,
+            "includes_bhuvan_8b83ad5": has_8b83ad5,
+        },
+        "openfga_runtime": {
+            "mode": "in-memory (OPENFGA_STORE_ID unset)"
+            if not (fga_log_line and "OpenFGA SDK client initialized" in fga_log_line)
+            else "real OpenFGA SDK",
+            "api_startup_log": fga_log_line,
+            "compose_has_openfga_service": compose_has_openfga,
+        },
+        "bff_compat_cleanup": {
+            "bff_get_api_me_status": bff_api_me_status,
+            "bff_get_auth_me_status": bff_auth_me_status,
+            "compat_routes_removed": bff_api_me_status == 404,
+            "web_remaining_api_refs": web_api_refs,
+        },
+    }
+
+
 @app.get("/api/monitor/db/{table}")
 async def monitor_db_table(table: str, limit: int = 20) -> dict[str, Any]:
     if table not in ALLOWED_TABLES:

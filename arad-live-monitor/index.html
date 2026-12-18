@@ -420,6 +420,7 @@ pre{
           <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-core)"></i> GET /auth/me</button>
           <button class="test-box" onclick="runBox(this, openOktaLogin)"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Open Okta Login</button>
           <button class="test-box" onclick="window.open(activeAuthMode === 'oidc' ? 'http://localhost:5173' : 'http://127.0.0.1:5173', '_blank')"><i class="fa-brands fa-react" style="color:var(--c-core)"></i> Open Website (:5173)</button>
+          <button class="test-box" onclick="runBox(this, runReviewVerify)"><i class="fa-solid fa-clipboard-check" style="color:var(--c-authz)"></i> Review Verify</button>
           <button class="test-box" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
         </div>
 
@@ -1480,6 +1481,12 @@ async function loadRedis() {
   setLivePath(["n-bff","n-redis"], ["f-bff-plat"]);
   const r = await fetch("/api/monitor/redis").then(x => x.json());
   showOut("Redis local:bff:* Snapshot", 200, r);
+}
+
+async function runReviewVerify() {
+  setLivePath(["n-spa","n-bff","n-inv","n-db"], ["f-spa-bff","f-bff-bus","f-bus","f-bus-api"]);
+  const r = await fetch("/api/monitor/review-verify").then(x => x.json());
+  showOut("Review Verify (X1 / 8b83ad5 / OpenFGA / BFF Compat)", 200, r);
 }
 
 function openOktaLogin() {
