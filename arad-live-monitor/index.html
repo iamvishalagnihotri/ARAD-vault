@@ -531,12 +531,17 @@ pre{
         </div>
 
         <div class="stage-col" data-stage="db">
-          <div class="stage-col-hdr"><span>Persistence · SQLite &amp; Redis</span><span>4</span></div>
+          <div class="stage-col-hdr"><span>Persistence · SQLite &amp; Redis</span><span>9</span></div>
           <div class="stage-col-grid">
             <button class="test-box" onclick="runBox(this, () => loadDb('users'))"><i class="fa-solid fa-table" style="color:var(--c-client)"></i> DB: users</button>
             <button class="test-box" onclick="runBox(this, () => loadDb('applications'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: applications</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('scans'))"><i class="fa-solid fa-table" style="color:var(--c-okta)"></i> DB: scans</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('findings'))"><i class="fa-solid fa-table" style="color:var(--c-authz)"></i> DB: findings</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('promotion_requests'))"><i class="fa-solid fa-table" style="color:var(--c-support)"></i> DB: promotion_requests</button>
+            <button class="test-box" onclick="runBox(this, () => loadDb('cost_daily'))"><i class="fa-solid fa-table" style="color:var(--c-core)"></i> DB: cost_daily</button>
             <button class="test-box" onclick="runBox(this, () => loadDb('audit_log'))"><i class="fa-solid fa-clipboard-list" style="color:var(--c-support)"></i> DB: audit_log</button>
-            <button class="test-box" onclick="runBox(this, loadRedis)"><i class="fa-solid fa-database" style="color:var(--c-redis)"></i> Redis: local:bff:*</button>
+            <button class="test-box" onclick="runBox(this, loadRedis)"><i class="fa-solid fa-database" style="color:var(--c-redis)"></i> Redis: arad:local:bff:*</button>
+            <button class="test-box" onclick="runBox(this, pingStatus)"><i class="fa-solid fa-heart-pulse" style="color:var(--c-core)"></i> Ping Stack</button>
           </div>
         </div>
       </div>
@@ -892,12 +897,13 @@ function filterStage(stage, btn) {
   btn.classList.add("active");
   const isHome = stage === "home";
   const isLive = stage === "live";
-  document.getElementById("homeTree").style.display = isHome ? "flex" : "none";
+  const isAllOidc = stage === "all" && activeAuthMode === "oidc";
+  document.getElementById("homeTree").style.display = (isHome || isAllOidc) ? "flex" : "none";
   document.getElementById("livePreviewBanner").style.display = isLive ? "flex" : "none";
   document.getElementById("stageCols").style.display = (!isHome && !isLive) ? "grid" : "none";
   document.getElementById("liveCanvas").style.display = isLive ? "flex" : "none";
   document.getElementById("mainCanvas").style.display = isLive ? "none" : "flex";
-  renderStageFlows((isHome || isLive) ? "" : stage);
+  renderStageFlows((isHome || isLive || isAllOidc) ? "" : stage);
   if (isLive) {
     startLivePreviewPoll();
   } else {
@@ -905,7 +911,10 @@ function filterStage(stage, btn) {
   }
   if (!isHome && !isLive) {
     document.querySelectorAll("#stageCols .stage-col").forEach(col => {
-      col.style.display = (stage === "all" || col.dataset.stage === stage) ? "flex" : "none";
+      const showCol = isAllOidc
+        ? col.dataset.stage === "db"
+        : (stage === "all" || col.dataset.stage === stage);
+      col.style.display = showCol ? "flex" : "none";
     });
   }
 }
