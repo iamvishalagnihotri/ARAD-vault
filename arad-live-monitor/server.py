@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 import json
 import os
 import sqlite3
@@ -50,6 +51,9 @@ _AUTH_MODE: Literal["dev", "oidc"] = "dev"
 _managed_procs: dict[str, subprocess.Popen[bytes]] = {}
 _log_handles: list[Any] = []
 _mode_lock = asyncio.Lock()
+_terminal_lru: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_log_offsets: dict[str, int] = {}
+_MAX_TERMINAL_LRU = 80
 
 try:
     if httpx.get("http://127.0.0.1:8000/health", timeout=0.6).status_code == 200:
@@ -1721,10 +1725,19 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
 
     for lf in candidates:
         sources.append(lf.name)
+        key_path = str(lf)
         try:
             with lf.open("rb") as fh:
                 fh.seek(0, 2)
                 size = fh.tell()
+                prev_off = _log_offsets.get(key_path)
+                if prev_off is None or prev_off > size:
+                    start_off = max(0, size - 250_000)
+                else:
+                    start_off = prev_off
+                fh.seek(start_off)
+                new_chunk = fh.read().decode("utf-8", errors="ignore")
+                _log_offsets[key_path] = size
                 fh.seek(max(0, size - 160_000))
                 chunk = fh.read().decode("utf-8", errors="ignore")
         except Exception:
@@ -1736,6 +1749,36 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
             svc = f"API :{API_URL.rsplit(':', 1)[-1]}"
         else:
             svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"
+
+        now_hms = time.strftime("%H:%M:%S")
+        for line in new_chunk.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            m = uv_re.search(s)
+            if m:
+                method, path, code_s = m.group(1), m.group(2), m.group(3)
+                if path == "/health" or path == "/v1/health":
+                    continue
+                lru_key = f"{svc}|{method}|{path}|{code_s}"
+                if lru_key in _terminal_lru:
+                    entry = _terminal_lru[lru_key]
+                    entry["hits"] += 1
+                    entry["last_seen"] = now_hms
+                    _terminal_lru.move_to_end(lru_key, last=False)
+                else:
+                    _terminal_lru[lru_key] = {
+                        "service": svc,
+                        "method": method,
+                        "path": path,
+                        "status": int(code_s),
+                        "hits": 1,
+                        "last_seen": now_hms,
+                    }
+                    _terminal_lru.move_to_end(lru_key, last=False)
+                    while len(_terminal_lru) > _MAX_TERMINAL_LRU:
+                        _terminal_lru.popitem(last=True)
+
         for line in chunk.splitlines():
             s = line.strip()
             if not s:
@@ -1745,7 +1788,6 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 method, path, code_s = m.group(1), m.group(2), m.group(3)
                 if path == "/health" or path == "/v1/health":
                     continue
-                terminal_lines.append(f"[{svc}] {s}")
                 node_id, stage = _map_path_to_node(path, svc)
                 events.append(
                     {
@@ -1803,7 +1845,11 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 }
             )
 
-    return {"log_sources": sources, "events": events[-limit:][::-1], "terminal_lines": terminal_lines[-80:]}
+    terminal_lines = [
+        f"[{e['last_seen']}] [{e['service']}] {e['method']} {e['path']} -> {e['status']} (x{e['hits']})"
+        for e in _terminal_lru.values()
+    ]
+    return {"log_sources": sources, "events": events[-limit:][::-1], "terminal_lines": terminal_lines}
 
 
 @app.get("/api/monitor/live-preview")

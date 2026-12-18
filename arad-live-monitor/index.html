@@ -1073,10 +1073,10 @@ async function refreshLivePreview() {
     const termOut = document.getElementById("lpTerminalOut");
     const termMeta = document.getElementById("lpTermMeta");
     const termLines = data.terminal_lines || [];
-    if (termMeta) termMeta.textContent = `${termLines.length} requests · sources: ${(data.log_sources || []).join(", ") || "none"}`;
+    if (termMeta) termMeta.textContent = `${termLines.length} LRU · sources: ${(data.log_sources || []).join(", ") || "none"}`;
     if (termOut) {
       termOut.textContent = termLines.length ? termLines.join("\n") : "Waiting for live ARAD requests (click around http://localhost:5173)...";
-      termOut.scrollTop = termOut.scrollHeight;
+      termOut.scrollTop = 0;
     }
     selectLiveNode(lpSelectedNode);
   } catch (e) {
