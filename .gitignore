@@ -10,3 +10,6 @@ Thumbs.db
 *.tfstate*
 *.tfplan
 tfplan*
+
+arad-live-monitor/.logs/
+arad-live-monitor/__pycache__/

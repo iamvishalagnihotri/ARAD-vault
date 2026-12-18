@@ -180,6 +180,14 @@ body{
 .lp-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
 .lp-node{cursor:pointer}
 .lp-node.selected .tile{outline:2.5px solid var(--c-bff);outline-offset:2px}
+.lp-node.live-hit .tile{
+  box-shadow:0 0 0 2px var(--c-core),0 0 18px color-mix(in srgb,var(--c-core) 60%,transparent);
+  animation:lpPulse 1.5s ease-in-out infinite;
+}
+@keyframes lpPulse{
+  0%,100%{box-shadow:0 0 0 2px var(--c-core),0 0 12px color-mix(in srgb,var(--c-core) 45%,transparent)}
+  50%{box-shadow:0 0 0 3px var(--c-core),0 0 24px color-mix(in srgb,var(--c-core) 80%,transparent)}
+}
 .lp-badge-mini{
   font-family:var(--font-mono);font-size:8.5px;font-weight:700;padding:1px 5px;border-radius:4px;
   margin-top:2px;background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-soft);
@@ -966,9 +974,21 @@ async function refreshLivePreview() {
       "lp-inv": "lpb-inv", "lp-scan": "lpb-scan", "lp-gov": "lpb-gov",
       "lp-cost": "lpb-cost", "lp-port": "lpb-port", "lp-compat": "lpb-compat", "lp-db": "lpb-db"
     };
+    const recentHits = new Set((data.live_events || []).slice(0, 8).map(e => e.node_id).filter(Boolean));
+    if ((data.active_credentials || []).some(s => s.user_id)) {
+      recentHits.add("lp-user");
+      recentHits.add("lp-redis");
+    }
+    if (data.stack?.spa_5173?.online) recentHits.add("lp-spa");
     Object.entries(mapBadge).forEach(([nid, bid]) => {
       const el = document.getElementById(bid);
+      const nodeEl = document.getElementById(nid);
       const st = snaps[nid]?.status || "...";
+      const isUp = ["ONLINE", "ACTIVE", "CONFIGURED"].includes(st);
+      if (nodeEl) {
+        nodeEl.classList.toggle("active", isUp);
+        nodeEl.classList.toggle("live-hit", recentHits.has(nid));
+      }
       if (el) {
         el.textContent = st;
         el.className = "lp-badge-mini " + _lpBadgeClass(st);

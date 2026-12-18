@@ -48,6 +48,7 @@ _api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
 _signer = TimestampSigner(SESSION_SECRET, sep=".")
 _AUTH_MODE: Literal["dev", "oidc"] = "dev"
 _managed_procs: dict[str, subprocess.Popen[bytes]] = {}
+_log_handles: list[Any] = []
 _mode_lock = asyncio.Lock()
 
 
@@ -190,20 +191,32 @@ async def _switch_auth_mode(mode: Literal["dev", "oidc"]) -> dict[str, Any]:
             bff_env["OKTA_REDIRECT_URI"] = "http://localhost:8000/auth/callback"
 
         creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        log_dir = HERE / ".logs"
+        log_dir.mkdir(exist_ok=True)
+        for fh in _log_handles:
+            try:
+                fh.close()
+            except Exception:
+                pass
+        _log_handles.clear()
+        api_log = (log_dir / "arad-api.log").open("wb")
+        bff_log = (log_dir / "arad-bff.log").open("wb")
+        _log_handles.extend([api_log, bff_log])
+
         _managed_procs["api"] = subprocess.Popen(
             [py_exe, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(api_port)],
             cwd=str(ARAD_API_DIR),
             env=api_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=api_log,
+            stderr=subprocess.STDOUT,
             creationflags=creation_flags,
         )
         _managed_procs["bff"] = subprocess.Popen(
             [py_exe, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(bff_port)],
             cwd=str(ARAD_API_DIR),
             env=bff_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=bff_log,
+            stderr=subprocess.STDOUT,
             creationflags=creation_flags,
         )
 
@@ -1661,9 +1674,13 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
     sources: list[str] = []
     candidates: list[Path] = []
 
+    for p in (HERE / ".logs" / "arad-bff.log", HERE / ".logs" / "arad-api.log"):
+        if p.exists():
+            candidates.append(p)
+
     for env_key in ("ARAD_BFF_LOG", "ARAD_API_LOG"):
         val = os.environ.get(env_key, "").strip()
-        if val and Path(val).exists():
+        if val and Path(val).exists() and Path(val) not in candidates:
             candidates.append(Path(val))
 
     if not candidates:
@@ -1702,7 +1719,12 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
         except Exception:
             continue
 
-        svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"
+        if "arad-bff" in lf.name:
+            svc = f"BFF :{BFF_URL.rsplit(':', 1)[-1]}"
+        elif "arad-api" in lf.name:
+            svc = f"API :{API_URL.rsplit(':', 1)[-1]}"
+        else:
+            svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"
         for line in chunk.splitlines():
             s = line.strip()
             if not s:
@@ -1787,9 +1809,11 @@ async def live_preview() -> dict[str, Any]:
         except Exception as exc:
             return {"online": False, "error": str(exc)}
 
-    spa_5173 = await _probe_get("http://127.0.0.1:5173")
-    bff_8001 = await _probe_get(f"{BFF_URL}/health")
-    api_8000 = await _probe_get(f"{API_URL}/v1/health")
+    spa_5173, bff_8001, api_8000 = await asyncio.gather(
+        _probe_get("http://127.0.0.1:5173"),
+        _probe_get(f"{BFF_URL}/health"),
+        _probe_get(f"{API_URL}/v1/health"),
+    )
 
     # 2. Passive Redis session & credential inspection (masked tokens, decoded JWT claims)
     redis_connected = False
@@ -1833,18 +1857,26 @@ async def live_preview() -> dict[str, Any]:
                     raw = await r.get(k)
                     sess_obj = json.loads(raw) if raw else {}
                     pkce = sess_obj.get("pkce") if isinstance(sess_obj.get("pkce"), dict) else None
+                    user_obj = sess_obj.get("user") if isinstance(sess_obj.get("user"), dict) else {}
+                    tok = tokens_by_sid.get(sid)
                     sessions.append(
                         {
                             "redis_key": k,
                             "session_id_preview": f"{sid[:12]}..." if len(sid) > 12 else sid,
                             "ttl_sec": ttl,
                             "user_id": sess_obj.get("user_id"),
+                            "email": user_obj.get("email"),
+                            "name": user_obj.get("name"),
+                            "groups": user_obj.get("groups") or [],
+                            "business_unit": user_obj.get("business_unit"),
+                            "manager_email": user_obj.get("manager_email"),
                             "role": sess_obj.get("role"),
                             "scopes_count": len(sess_obj.get("scopes") or []),
                             "scopes": sess_obj.get("scopes") or [],
                             "pkce_in_progress": bool(pkce),
                             "pkce_flow": pkce.get("flow") if pkce else None,
-                            "token": tokens_by_sid.get(sid),
+                            "expires_at": (tok or {}).get("expires_at"),
+                            "token": tok,
                         }
                     )
         finally:
@@ -1869,25 +1901,45 @@ async def live_preview() -> dict[str, Any]:
     # 4. Passive OIDC settings & live log tail
     s = get_settings()
     b = get_bff_settings()
+    file_env = _read_monitor_env()
+    effective_auth_mode = _AUTH_MODE
+    effective_issuer = file_env.get("OKTA_ISSUER") if effective_auth_mode == "oidc" else s.common.OKTA_ISSUER
+    effective_client_id = file_env.get("OKTA_CLIENT_ID") if effective_auth_mode == "oidc" else b.OKTA_CLIENT_ID
+    effective_aud = file_env.get("EXPECTED_AUDIENCE") if effective_auth_mode == "oidc" else s.common.EXPECTED_AUDIENCE
+    effective_redirect = (
+        "http://localhost:8000/auth/callback" if effective_auth_mode == "oidc" else b.OKTA_REDIRECT_URI
+    )
+    effective_frontend = "http://localhost:5173" if effective_auth_mode == "oidc" else b.FRONTEND_URL
+
     log_data = _tail_arad_logs(limit=50)
     events = log_data["events"]
 
     def _hist_for(node_id: str) -> list[dict[str, Any]]:
         return [e for e in events if e.get("node_id") == node_id][:12]
 
-    active_user = sessions[0]["user_id"] if sessions else None
-    active_role = sessions[0]["role"] if sessions else None
+    auth_sessions = [x for x in sessions if x.get("user_id")]
+    auth_sessions.sort(key=lambda x: float(x.get("expires_at") or 0), reverse=True)
+    primary = auth_sessions[0] if auth_sessions else None
+    active_user = (primary.get("email") or primary.get("user_id")) if primary else None
+    active_role = primary.get("role") if primary else None
 
     node_snapshots = {
         "lp-user": {
             "title": "Engineer Browser & Okta Passkey",
             "stage": "Stage 3 (Client / Passkey)",
             "tech": "Browser + Okta Verify / WebAuthn Passkey",
-            "status": "ACTIVE" if sessions else "IDLE",
+            "status": "ACTIVE" if auth_sessions else "IDLE",
             "live_condition": {
-                "active_browser_sessions": len(sessions),
+                "active_browser_sessions": len(auth_sessions),
                 "active_user": active_user,
+                "active_name": primary.get("name") if primary else None,
                 "active_role": active_role,
+                "business_unit": primary.get("business_unit") if primary else None,
+                "manager_email": primary.get("manager_email") if primary else None,
+                "signed_in_users": [
+                    {"email": x.get("email") or x.get("user_id"), "role": x.get("role")}
+                    for x in auth_sessions
+                ],
                 "login_entry_url": f"{BFF_URL}/auth/login",
             },
             "recent_history": audit_rows[:8],
@@ -1899,8 +1951,8 @@ async def live_preview() -> dict[str, Any]:
             "status": "ONLINE" if spa_5173.get("online") else "STANDBY",
             "live_condition": {
                 "spa_5173": spa_5173,
-                "frontend_url_configured": b.FRONTEND_URL,
-                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [b.FRONTEND_URL])),
+                "frontend_url_configured": effective_frontend,
+                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [effective_frontend])),
             },
             "recent_history": _hist_for("lp-spa"),
         },
@@ -1912,21 +1964,21 @@ async def live_preview() -> dict[str, Any]:
             "live_condition": {
                 "csrf_protected_methods": ["POST", "PUT", "PATCH", "DELETE"],
                 "required_header": "X-CSRF-Token",
-                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [b.FRONTEND_URL])),
+                "cors_origins": getattr(s, "cors_origins", getattr(b, "cors_origins", [effective_frontend])),
             },
             "recent_history": [e for e in events if e.get("status_code") in (403, 401)][:10],
         },
         "lp-bff": {
-            "title": "ARAD BFF Pod (:8001)",
+            "title": f"ARAD BFF Pod ({BFF_URL.rsplit(':', 1)[-1]})",
             "stage": "Stage 3 (BFF Proxy & Session)",
             "tech": "FastAPI APP_TYPE=bff + BFFSessionMiddleware + httpx Proxy",
             "status": "ONLINE" if bff_8001.get("online") else "OFFLINE",
             "live_condition": {
                 "health": bff_8001,
-                "auth_mode": s.auth_mode,
+                "auth_mode": effective_auth_mode,
                 "env": s.env,
-                "api_upstream_url": b.API_UPSTREAM_URL,
-                "active_sessions": len(sessions),
+                "api_upstream_url": API_URL,
+                "active_sessions": len(auth_sessions),
             },
             "recent_history": _hist_for("lp-bff") or events[:10],
         },
@@ -1934,13 +1986,13 @@ async def live_preview() -> dict[str, Any]:
             "title": "Okta OIDC Identity Provider",
             "stage": "Stage 3 (PKCE S256 + Two-Step Login)",
             "tech": "Okta Authorization Server + PKCE S256 + JWKS",
-            "status": "CONFIGURED" if (s.common.OKTA_ISSUER and b.OKTA_CLIENT_ID) else "DEV-MODE",
+            "status": "CONFIGURED" if (effective_issuer and effective_client_id) else "DEV-MODE",
             "live_condition": {
-                "auth_mode": s.auth_mode,
-                "okta_issuer": s.common.OKTA_ISSUER or "(not set — dev mode)",
-                "okta_client_id_set": bool(b.OKTA_CLIENT_ID),
-                "okta_redirect_uri": b.OKTA_REDIRECT_URI,
-                "expected_audience": s.common.EXPECTED_AUDIENCE,
+                "auth_mode": effective_auth_mode,
+                "okta_issuer": effective_issuer or "(not set — dev mode)",
+                "okta_client_id_set": bool(effective_client_id),
+                "okta_redirect_uri": effective_redirect,
+                "expected_audience": effective_aud,
                 "pkce_pending_sessions": [x for x in sessions if x.get("pkce_in_progress")],
             },
             "recent_history": _hist_for("lp-okta"),
@@ -1953,9 +2005,10 @@ async def live_preview() -> dict[str, Any]:
             "live_condition": {
                 "connected": redis_connected,
                 "total_bff_keys": raw_key_count,
-                "active_sessions": sessions,
+                "active_sessions": auth_sessions,
+                "pkce_pending_sessions": [x for x in sessions if x.get("pkce_in_progress") and not x.get("user_id")],
             },
-            "recent_history": sessions,
+            "recent_history": auth_sessions,
         },
         "lp-jwt": {
             "title": "API Middleware: JWTValidator (4A) + Gate 1 (4B)",
@@ -1964,9 +2017,10 @@ async def live_preview() -> dict[str, Any]:
             "status": "ONLINE" if api_8000.get("online") else "OFFLINE",
             "live_condition": {
                 "api_health": api_8000,
-                "auth_mode": s.auth_mode,
-                "expected_audience": s.common.EXPECTED_AUDIENCE,
-                "active_token_scopes": sessions[0]["scopes"] if sessions else [],
+                "auth_mode": effective_auth_mode,
+                "expected_audience": effective_aud,
+                "active_user": active_user,
+                "active_token_scopes": primary["scopes"] if primary else [],
             },
             "recent_history": _hist_for("lp-jwt"),
         },
