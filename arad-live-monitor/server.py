@@ -1821,8 +1821,15 @@ async def live_preview() -> dict[str, Any]:
         except Exception as exc:
             return {"online": False, "error": str(exc)}
 
+    async def _probe_spa() -> dict[str, Any]:
+        for u in ("http://localhost:5173", "http://127.0.0.1:5173"):
+            res = await _probe_get(u)
+            if res.get("online"):
+                return res
+        return res
+
     spa_5173, bff_8001, api_8000 = await asyncio.gather(
-        _probe_get("http://127.0.0.1:5173"),
+        _probe_spa(),
         _probe_get(f"{BFF_URL}/health"),
         _probe_get(f"{API_URL}/v1/health"),
     )
