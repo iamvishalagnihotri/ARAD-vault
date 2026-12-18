@@ -184,6 +184,19 @@ body{
   box-shadow:0 0 0 2px var(--c-core),0 0 18px color-mix(in srgb,var(--c-core) 60%,transparent);
   animation:lpPulse 1.5s ease-in-out infinite;
 }
+.lp-term-panel{
+  margin-top:12px;border-radius:10px;overflow:hidden;
+  border:1px solid var(--border);background:#0b1020;color:#d6e2ff;
+}
+.lp-term-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 12px;background:#121a2f;border-bottom:1px solid rgba(255,255,255,.08);
+  font-family:var(--font-mono);font-size:10px;font-weight:700;color:#93c5fd;
+}
+.lp-term-pre{
+  margin:0;padding:10px 12px;max-height:190px;overflow:auto;
+  font-family:var(--font-mono);font-size:10.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;
+}
 @keyframes lpPulse{
   0%,100%{box-shadow:0 0 0 2px var(--c-core),0 0 12px color-mix(in srgb,var(--c-core) 45%,transparent)}
   50%{box-shadow:0 0 0 3px var(--c-core),0 0 24px color-mix(in srgb,var(--c-core) 80%,transparent)}
@@ -604,6 +617,13 @@ pre{
         </div>
       </div>
     </div>
+    <div class="lp-term-panel" id="lpTerminalPanel">
+      <div class="lp-term-head">
+        <span><i class="fa-solid fa-terminal"></i> LIVE ARAD TERMINAL FEED (BFF + API REQUESTS)</span>
+        <span id="lpTermMeta" style="opacity:.8">0 lines</span>
+      </div>
+      <pre class="lp-term-pre" id="lpTerminalOut">Waiting for live ARAD requests...</pre>
+    </div>
   </div>
 
   <!-- Spatial Architecture Diagram -->
@@ -666,6 +686,13 @@ pre{
           </div>
         </div>
       </div>
+    </div>
+    <div class="lp-term-panel" id="lpTerminalPanel">
+      <div class="lp-term-head">
+        <span><i class="fa-solid fa-terminal"></i> LIVE ARAD TERMINAL FEED (BFF + API REQUESTS)</span>
+        <span id="lpTermMeta" style="opacity:.8">0 lines</span>
+      </div>
+      <pre class="lp-term-pre" id="lpTerminalOut">Waiting for live ARAD requests...</pre>
     </div>
   </div>
 
@@ -1005,6 +1032,14 @@ async function refreshLivePreview() {
     }
     if (meta) {
       meta.textContent = `Captured ${ts} · Sessions: ${(data.active_credentials || []).length} · Live Events: ${(data.live_events || []).length} · Audit Rows: ${data.stack?.sqlite_db?.tables?.audit_log ?? 0}. Click any box to inspect live condition & history.`;
+    }
+    const termOut = document.getElementById("lpTerminalOut");
+    const termMeta = document.getElementById("lpTermMeta");
+    const termLines = data.terminal_lines || [];
+    if (termMeta) termMeta.textContent = `${termLines.length} requests · sources: ${(data.log_sources || []).join(", ") || "none"}`;
+    if (termOut) {
+      termOut.textContent = termLines.length ? termLines.join("\n") : "Waiting for live ARAD requests (click around http://localhost:5173)...";
+      termOut.scrollTop = termOut.scrollHeight;
     }
     selectLiveNode(lpSelectedNode);
   } catch (e) {

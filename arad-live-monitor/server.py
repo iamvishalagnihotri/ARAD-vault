@@ -51,6 +51,16 @@ _managed_procs: dict[str, subprocess.Popen[bytes]] = {}
 _log_handles: list[Any] = []
 _mode_lock = asyncio.Lock()
 
+try:
+    if httpx.get("http://127.0.0.1:8000/health", timeout=0.6).status_code == 200:
+        _AUTH_MODE = "oidc"
+        BFF_URL = "http://127.0.0.1:8000"
+        API_URL = "http://127.0.0.1:8001"
+        _bff_client = httpx.AsyncClient(base_url=BFF_URL, timeout=10.0)
+        _api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
+except Exception:
+    pass
+
 
 def _read_monitor_env() -> dict[str, str]:
     env_path = HERE / ".env"
@@ -1674,33 +1684,34 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
     sources: list[str] = []
     candidates: list[Path] = []
 
+    all_candidates: list[Path] = []
     for p in (HERE / ".logs" / "arad-bff.log", HERE / ".logs" / "arad-api.log"):
         if p.exists():
-            candidates.append(p)
+            all_candidates.append(p)
 
     for env_key in ("ARAD_BFF_LOG", "ARAD_API_LOG"):
         val = os.environ.get(env_key, "").strip()
-        if val and Path(val).exists() and Path(val) not in candidates:
-            candidates.append(Path(val))
+        if val and Path(val).exists() and Path(val) not in all_candidates:
+            all_candidates.append(Path(val))
 
-    if not candidates:
-        tasks_dir = Path.home() / ".gemini" / "antigravity" / "brain"
-        if tasks_dir.exists():
-            logs = sorted(
-                tasks_dir.glob("*/.system_generated/tasks/task-*.log"),
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )
-            for lf in logs[:12]:
-                try:
-                    head = lf.read_text(encoding="utf-8", errors="ignore")[:4000]
-                    if "uvicorn" in head.lower() and ("8000" in head or "8001" in head or "arad" in head.lower()):
-                        if "5175" not in head:
-                            candidates.append(lf)
-                except Exception:
-                    pass
-                if len(candidates) >= 4:
-                    break
+    tasks_dir = Path.home() / ".gemini" / "antigravity" / "brain"
+    if tasks_dir.exists():
+        logs = sorted(
+            tasks_dir.glob("*/.system_generated/tasks/task-*.log"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for lf in logs[:16]:
+            try:
+                head = lf.read_text(encoding="utf-8", errors="ignore")[:4000]
+                if "uvicorn" in head.lower() and ("8000" in head or "8001" in head or "arad" in head.lower()):
+                    if "5175" not in head and lf not in all_candidates:
+                        all_candidates.append(lf)
+            except Exception:
+                pass
+
+    candidates = sorted(all_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[:4]
+    terminal_lines: list[str] = []
 
     uv_re = re.compile(r'INFO:\s+\S+\s+-\s+"(GET|POST|PUT|PATCH|DELETE|OPTIONS)\s+(\S+)\s+HTTP/[^"]+"\s+(\d{3})')
     otel_block_re = re.compile(
@@ -1719,9 +1730,9 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
         except Exception:
             continue
 
-        if "arad-bff" in lf.name:
+        if "arad-bff" in lf.name or 'APP_TYPE="bff"' in chunk[:4000] or "APP_TYPE=bff" in chunk[:4000] or "arad-bff-api" in chunk:
             svc = f"BFF :{BFF_URL.rsplit(':', 1)[-1]}"
-        elif "arad-api" in lf.name:
+        elif "arad-api" in lf.name or 'APP_TYPE="api"' in chunk[:4000] or "APP_TYPE=api" in chunk[:4000]:
             svc = f"API :{API_URL.rsplit(':', 1)[-1]}"
         else:
             svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"
@@ -1734,6 +1745,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 method, path, code_s = m.group(1), m.group(2), m.group(3)
                 if path == "/health" or path == "/v1/health":
                     continue
+                terminal_lines.append(f"[{svc}] {s}")
                 node_id, stage = _map_path_to_node(path, svc)
                 events.append(
                     {
@@ -1791,7 +1803,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 }
             )
 
-    return {"log_sources": sources, "events": events[-limit:][::-1]}
+    return {"log_sources": sources, "events": events[-limit:][::-1], "terminal_lines": terminal_lines[-80:]}
 
 
 @app.get("/api/monitor/live-preview")
@@ -2147,6 +2159,7 @@ async def live_preview() -> dict[str, Any]:
         "active_credentials": sessions,
         "audit_history": audit_rows,
         "live_events": events,
+        "terminal_lines": log_data["terminal_lines"],
         "log_sources": log_data["log_sources"],
         "node_snapshots": node_snapshots,
     }
