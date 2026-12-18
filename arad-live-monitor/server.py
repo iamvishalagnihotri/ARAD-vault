@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -43,6 +46,178 @@ app = FastAPI(title="ARAD Live Monitor", version="1.0.0")
 _bff_client = httpx.AsyncClient(base_url=BFF_URL, timeout=10.0)
 _api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
 _signer = TimestampSigner(SESSION_SECRET, sep=".")
+_AUTH_MODE: Literal["dev", "oidc"] = "dev"
+_managed_procs: dict[str, subprocess.Popen[bytes]] = {}
+_mode_lock = asyncio.Lock()
+
+
+def _read_monitor_env() -> dict[str, str]:
+    env_path = HERE / ".env"
+    parsed: dict[str, str] = {}
+    if not env_path.exists():
+        return parsed
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        parsed[k.strip()] = v.strip().strip('"').strip("'")
+    return parsed
+
+
+def _kill_ports(*ports: int) -> None:
+    for name, proc in list(_managed_procs.items()):
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=3)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        _managed_procs.pop(name, None)
+
+    if not ports:
+        return
+    port_list = ",".join(str(p) for p in ports)
+    ps_cmd = (
+        f"Get-NetTCPConnection -LocalPort {port_list} -State Listen -ErrorAction SilentlyContinue "
+        "| Select-Object -ExpandProperty OwningProcess -Unique "
+        "| ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+async def _wait_http_ok(url: str, timeout_s: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    async with httpx.AsyncClient(timeout=1.5) as probe:
+        while time.monotonic() < deadline:
+            try:
+                r = await probe.get(url)
+                if r.status_code == 200:
+                    return True
+            except Exception:
+                pass
+            await asyncio.sleep(0.3)
+    return False
+
+
+class AuthModeRequest(BaseModel):
+    mode: Literal["dev", "oidc"]
+
+
+def _auth_mode_payload() -> dict[str, Any]:
+    env_vars = _read_monitor_env()
+    okta_configured = bool(env_vars.get("OKTA_ISSUER") and env_vars.get("OKTA_CLIENT_ID"))
+    redirect_uri = "http://localhost:8000/auth/callback" if _AUTH_MODE == "oidc" else "http://localhost:8001/auth/callback"
+    return {
+        "mode": _AUTH_MODE,
+        "bff_url": BFF_URL,
+        "api_url": API_URL,
+        "okta_configured": okta_configured,
+        "redirect_uri": redirect_uri,
+    }
+
+
+async def _switch_auth_mode(mode: Literal["dev", "oidc"]) -> dict[str, Any]:
+    global BFF_URL, API_URL, _bff_client, _api_client, _AUTH_MODE
+
+    async with _mode_lock:
+        file_env = _read_monitor_env()
+        if mode == "oidc" and not (file_env.get("OKTA_ISSUER") and file_env.get("OKTA_CLIENT_ID")):
+            raise HTTPException(status_code=400, detail="Okta credentials missing in arad-live-monitor/.env")
+
+        await asyncio.to_thread(_kill_ports, 8000, 8001)
+        try:
+            await _bff_client.aclose()
+        except Exception:
+            pass
+        try:
+            await _api_client.aclose()
+        except Exception:
+            pass
+
+        if mode == "oidc":
+            bff_port, api_port = 8000, 8001
+            BFF_URL = "http://127.0.0.1:8000"
+            API_URL = "http://127.0.0.1:8001"
+            frontend_url = "http://localhost:5173"
+        else:
+            api_port, bff_port = 8000, 8001
+            API_URL = "http://127.0.0.1:8000"
+            BFF_URL = "http://127.0.0.1:8001"
+            frontend_url = "http://127.0.0.1:5173"
+
+        _bff_client = httpx.AsyncClient(base_url=BFF_URL, timeout=10.0)
+        _api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
+
+        venv_py = ARAD_API_DIR / ".venv" / "Scripts" / "python.exe"
+        py_exe = str(venv_py if venv_py.exists() else Path(sys.executable))
+
+        base_env = os.environ.copy()
+        base_env.update(file_env)
+
+        api_env = base_env.copy()
+        api_env.update({
+            "APP_TYPE": "api",
+            "ENV": "local",
+            "AUTH_MODE": mode,
+            "DATABASE_URL": "sqlite:///./arad.db",
+            "SESSION_SECRET": SESSION_SECRET,
+        })
+
+        bff_env = base_env.copy()
+        bff_env.update({
+            "APP_TYPE": "bff",
+            "ENV": "local",
+            "AUTH_MODE": mode,
+            "REDIS_ENABLED": "true",
+            "REDIS_URL": "redis://localhost:6379/0",
+            "SESSION_SECRET": SESSION_SECRET,
+            "FRONTEND_URL": frontend_url,
+            "API_UPSTREAM_URL": API_URL,
+        })
+        if mode == "oidc":
+            bff_env["OKTA_REDIRECT_URI"] = "http://localhost:8000/auth/callback"
+
+        creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        _managed_procs["api"] = subprocess.Popen(
+            [py_exe, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(api_port)],
+            cwd=str(ARAD_API_DIR),
+            env=api_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creation_flags,
+        )
+        _managed_procs["bff"] = subprocess.Popen(
+            [py_exe, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(bff_port)],
+            cwd=str(ARAD_API_DIR),
+            env=bff_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creation_flags,
+        )
+
+        api_ok, bff_ok = await asyncio.gather(
+            _wait_http_ok(f"{API_URL}/v1/health", timeout_s=20.0),
+            _wait_http_ok(f"{BFF_URL}/health", timeout_s=20.0),
+        )
+        _AUTH_MODE = mode
+
+        status = await monitor_status()
+        status["switched"] = True
+        status["api_ready"] = api_ok
+        status["bff_ready"] = bff_ok
+        return status
 
 
 class TestActionRequest(BaseModel):
@@ -147,11 +322,24 @@ async def monitor_status() -> dict[str, Any]:
         api_health = {"online": False, "error": str(exc)}
 
     return {
+        "auth_mode": _AUTH_MODE,
+        "bff_url": BFF_URL,
+        "api_url": API_URL,
         "bff_8001": bff_health,
         "api_8000": api_health,
         "redis_6379": await _redis_snapshot(),
         "sqlite_db": _db_counts(),
     }
+
+
+@app.get("/api/monitor/auth-mode")
+async def get_auth_mode() -> dict[str, Any]:
+    return _auth_mode_payload()
+
+
+@app.post("/api/monitor/auth-mode")
+async def set_auth_mode(req: AuthModeRequest) -> dict[str, Any]:
+    return await _switch_auth_mode(req.mode)
 
 
 @app.get("/api/monitor/db/{table}")

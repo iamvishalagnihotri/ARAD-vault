@@ -91,6 +91,17 @@ body{
 }
 .env-chip.down{color:var(--c-redis);background:color-mix(in srgb,var(--c-redis) 12%,transparent);border-color:color-mix(in srgb,var(--c-redis) 30%,transparent)}
 .env-chip .pulse{width:6px;height:6px;border-radius:50%;background:currentColor}
+.mode-toggle{
+  font-family:var(--font-mono);font-size:9.5px;font-weight:700;padding:5px 12px;border-radius:99px;
+  cursor:pointer;display:flex;align-items:center;gap:6px;letter-spacing:.3px;transition:all .18s ease;
+  color:var(--c-core);background:color-mix(in srgb,var(--c-core) 14%,transparent);
+  border:1px solid color-mix(in srgb,var(--c-core) 38%,transparent);
+}
+.mode-toggle.oidc{
+  color:var(--c-auth);background:color-mix(in srgb,var(--c-auth) 16%,transparent);
+  border-color:color-mix(in srgb,var(--c-auth) 45%,transparent);
+}
+.mode-toggle.switching{opacity:.65;pointer-events:none}
 .theme-toggle{
   position:relative;width:50px;height:25px;border-radius:99px;cursor:pointer;border:1px solid var(--border);
   background:var(--surface-2);display:flex;align-items:center;padding:3px;
@@ -334,6 +345,9 @@ pre{
       <h1>ARAD Live Monitor — Integrated Over Real ARAD</h1>
     </div>
     <div class="header-right">
+      <button class="mode-toggle" id="authModeToggle" onclick="toggleAuthMode()" title="Switch whole ARAD stack between DEV and OKTA (OIDC) modes">
+        <i class="fa-solid fa-toggle-off"></i> MODE: DEV
+      </button>
       <div class="env-chip" id="bffChip"><span class="pulse"></span>BFF :8001</div>
       <div class="env-chip" id="apiChip"><span class="pulse"></span>API :8000</div>
       <div class="env-chip" id="redisChip"><span class="pulse"></span>REDIS :6379</div>
@@ -1258,16 +1272,61 @@ async function refreshSession() {
   }
 }
 
+let activeAuthMode = "dev";
+let activeBffUrl = "http://localhost:8001";
+
+function syncAuthModeUi(mode, bffUrl, apiUrl) {
+  activeAuthMode = mode === "oidc" ? "oidc" : "dev";
+  const bffPort = activeAuthMode === "oidc" ? "8000" : "8001";
+  activeBffUrl = (bffUrl || `http://localhost:${bffPort}`).replace("127.0.0.1", "localhost");
+  const btn = document.getElementById("authModeToggle");
+  if (!btn) return;
+  btn.classList.remove("switching");
+  if (activeAuthMode === "oidc") {
+    btn.classList.add("oidc");
+    btn.innerHTML = `<i class="fa-solid fa-toggle-on"></i> MODE: OKTA`;
+  } else {
+    btn.classList.remove("oidc");
+    btn.innerHTML = `<i class="fa-solid fa-toggle-off"></i> MODE: DEV`;
+  }
+}
+
+async function toggleAuthMode() {
+  const nextMode = activeAuthMode === "dev" ? "oidc" : "dev";
+  const btn = document.getElementById("authModeToggle");
+  if (btn) {
+    btn.classList.add("switching");
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> SWITCHING...`;
+  }
+  try {
+    const res = await fetch("/api/monitor/auth-mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: nextMode })
+    });
+    const data = await res.json();
+    syncAuthModeUi(data.auth_mode || nextMode, data.bff_url, data.api_url);
+    showOut(`Auth Mode -> ${nextMode.toUpperCase()}`, res.status, data);
+    await pingStatus();
+  } catch (err) {
+    syncAuthModeUi(activeAuthMode, activeBffUrl);
+    showOut("Auth Mode Switch Error", 500, { error: String(err) });
+  }
+}
+
 async function pingStatus() {
   setLivePath(["n-user","n-spa","n-bff","n-redis","n-inv","n-db"], ["f-user-spa","f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api","f-bus-sup"]);
   const st = await fetch("/api/monitor/status").then(r => r.json());
+  syncAuthModeUi(st.auth_mode || "dev", st.bff_url, st.api_url);
+  const bffPort = (st.bff_url || "").includes(":8000") ? "8000" : "8001";
+  const apiPort = (st.api_url || "").includes(":8001") ? "8001" : "8000";
   const setChip = (id, ok, txt) => {
     const el = document.getElementById(id);
     el.className = "env-chip" + (ok ? "" : " down");
     el.innerHTML = `<span class="pulse"></span>${txt}`;
   };
-  setChip("bffChip", st.bff_8001?.online, `BFF :8001 ${st.bff_8001?.online ? "ON" : "OFF"}`);
-  setChip("apiChip", st.api_8000?.online, `API :8000 ${st.api_8000?.online ? "ON" : "OFF"}`);
+  setChip("bffChip", st.bff_8001?.online, `BFF :${bffPort} ${st.bff_8001?.online ? "ON" : "OFF"}`);
+  setChip("apiChip", st.api_8000?.online, `API :${apiPort} ${st.api_8000?.online ? "ON" : "OFF"}`);
   setChip("redisChip", st.redis_6379?.connected, `REDIS :6379 ${st.redis_6379?.connected ? "ON" : "OFF"}`);
   setChip("dbChip", st.sqlite_db?.exists, `SQLITE ${st.sqlite_db?.exists ? "OK" : "MISSING"}`);
   showOut("Stack Status", 200, st);
@@ -1307,9 +1366,10 @@ async function loadRedis() {
 }
 
 function openOktaLogin() {
+  const loginUrl = `${activeBffUrl}/auth/login`;
   setLivePath(["n-user","n-spa","n-bff","n-okta","n-redis"], ["f-user-spa","f-spa-bff","f-bff-plat"]);
-  showOut("Okta /auth/login", 0, { url: "http://localhost:8001/auth/login", note: "Opened in new tab for 302 PKCE S256 inspection" });
-  window.open("http://localhost:8001/auth/login", "_blank");
+  showOut("Okta /auth/login", 0, { url: loginUrl, auth_mode: activeAuthMode, note: "Opened in new tab for 302 PKCE S256 inspection" });
+  window.open(loginUrl, "_blank");
 }
 
 const NODE_INFO = {
