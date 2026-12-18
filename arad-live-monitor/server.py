@@ -473,18 +473,37 @@ async def monitor_session() -> dict[str, Any]:
     except Exception as exc:
         me_data = {"error": str(exc)}
 
-    # If live :8001 returned 401/500 (e.g., 83f8327 without BFFSessionMiddleware), read from Redis directly
-    if me_status != 200 and sid and redis_state.get("connected"):
-        sess = redis_state.get("entries", {}).get(f"local:bff:session:{sid}")
-        tok = redis_state.get("entries", {}).get(f"local:bff:token:{sid}")
-        if isinstance(sess, dict) and sess.get("user_id"):
+    # In OIDC mode (or fallback), read the live authenticated Okta session directly from Redis
+    if me_status != 200 and redis_state.get("connected"):
+        entries = redis_state.get("entries", {})
+        matched_sid = sid
+        matched_sess = entries.get(f"arad:local:bff:session:{sid}") if sid else None
+        if not (isinstance(matched_sess, dict) and matched_sess.get("user_id")) and _AUTH_MODE == "oidc":
+            candidates = [
+                (k.split(":bff:session:", 1)[1], v)
+                for k, v in entries.items()
+                if ":bff:session:" in k and isinstance(v, dict) and v.get("user_id")
+            ]
+            candidates.sort(
+                key=lambda kv: (
+                    "@datagrokr" in str((kv[1].get("user") or {}).get("email", "")),
+                    float((entries.get(f"arad:local:bff:token:{kv[0]}") or {}).get("expires_at") or 0),
+                ),
+                reverse=True,
+            )
+            if candidates:
+                matched_sid, matched_sess = candidates[0]
+        if isinstance(matched_sess, dict) and matched_sess.get("user_id"):
+            tok = entries.get(f"arad:local:bff:token:{matched_sid}")
+            sid = matched_sid
             me_status = 200
             me_data = {
                 "is_authenticated": True,
-                "user": sess.get("user"),
-                "role": sess.get("role", "developer"),
-                "scopes": sess.get("scopes", []),
+                "user": matched_sess.get("user"),
+                "role": matched_sess.get("role", "developer"),
+                "scopes": matched_sess.get("scopes", []),
                 "token_expired": tok is None,
+                "via": "live_redis_okta_session",
             }
 
     return {
