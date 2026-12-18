@@ -396,6 +396,7 @@ pre{
             <option value="maria.manager@example.com">maria.manager@example.com (manager)</option>
             <option value="dev.one@example.com">dev.one@example.com (developer)</option>
           </select>
+          <span class="tree-badge" id="oidcUserBox" style="display:none">LIVE OKTA: checking...</span>
           <button class="test-box" id="homeLoginBtn" onclick="homeSignIn(this)"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Open Login / Dev Sign-In</button>
           <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-core)"></i> GET /auth/me</button>
           <button class="test-box" onclick="runBox(this, openOktaLogin)"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Open Okta Login</button>
@@ -996,6 +997,12 @@ async function refreshLivePreview() {
     });
     const ts = new Date((data.captured_at || Date.now() / 1000) * 1000).toLocaleTimeString();
     const meta = document.getElementById("lpMetaText");
+    const liveUsers = (data.active_credentials || []).filter(s => s.user_id);
+    const liveEmail = liveUsers[0]?.email || liveUsers[0]?.user_id || null;
+    const oidcBox = document.getElementById("oidcUserBox");
+    if (oidcBox) {
+      oidcBox.textContent = liveEmail ? `LIVE OKTA: ${liveEmail} (${liveUsers[0]?.role || "user"})` : "LIVE OKTA: Not signed in";
+    }
     if (meta) {
       meta.textContent = `Captured ${ts} · Sessions: ${(data.active_credentials || []).length} · Live Events: ${(data.live_events || []).length} · Audit Rows: ${data.stack?.sqlite_db?.tables?.audit_log ?? 0}. Click any box to inspect live condition & history.`;
     }
@@ -1300,6 +1307,15 @@ function syncAuthModeUi(mode, bffUrl, apiUrl) {
   const bffPort = activeAuthMode === "oidc" ? "8000" : "8001";
   activeBffUrl = (bffUrl || `http://localhost:${bffPort}`).replace("127.0.0.1", "localhost");
   const btn = document.getElementById("authModeToggle");
+  const devSelect = document.getElementById("userSelect");
+  const homeSelect = document.getElementById("homeUserSelect");
+  const homeLoginBtn = document.getElementById("homeLoginBtn");
+  const oidcBox = document.getElementById("oidcUserBox");
+  const isOidc = activeAuthMode === "oidc";
+  if (devSelect) devSelect.style.display = isOidc ? "none" : "";
+  if (homeSelect) homeSelect.style.display = isOidc ? "none" : "";
+  if (homeLoginBtn) homeLoginBtn.style.display = isOidc ? "none" : "";
+  if (oidcBox) oidcBox.style.display = isOidc ? "" : "none";
   if (!btn) return;
   btn.classList.remove("switching");
   if (activeAuthMode === "oidc") {
