@@ -1838,9 +1838,9 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
         except Exception:
             continue
 
-        if "arad-bff" in lf.name or 'APP_TYPE="bff"' in chunk[:4000] or "APP_TYPE=bff" in chunk[:4000] or "arad-bff-api" in chunk:
+        if "arad-bff" in lf.name or 'APP_TYPE="bff"' in chunk[:4000] or "APP_TYPE=bff" in chunk[:4000] or "arad-bff-api" in chunk or "uvicorn main:app --host 127.0.0.1 --port 8000" in chunk[:2000]:
             svc = f"BFF :{BFF_URL.rsplit(':', 1)[-1]}"
-        elif "arad-api" in lf.name or 'APP_TYPE="api"' in chunk[:4000] or "APP_TYPE=api" in chunk[:4000]:
+        elif "arad-api" in lf.name or 'APP_TYPE="api"' in chunk[:4000] or "APP_TYPE=api" in chunk[:4000] or "--port 8001" in chunk[:2000]:
             svc = f"API :{API_URL.rsplit(':', 1)[-1]}"
         else:
             svc = "BFF :8001" if ("8001" in chunk[:2000] or "arad-api-bff" in chunk) else "API :8000"

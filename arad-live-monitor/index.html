@@ -948,11 +948,13 @@ function startLivePreviewPoll() {
 }
 
 function stopLivePreviewPoll() {
-  if (lpTimer) {
-    clearInterval(lpTimer);
-    lpTimer = null;
-  }
+  // Keep terminal & live OIDC status updating in the background on all tabs
 }
+
+// Always keep Live ARAD Terminal Feed & live status fresh every 3s across all tabs
+setInterval(() => {
+  if (lpPolling) refreshLivePreview();
+}, 3000);
 
 function _lpBadgeClass(status) {
   if (!status) return "";
