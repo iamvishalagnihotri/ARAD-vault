@@ -180,7 +180,7 @@ body{
 .lp-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
 .lp-node{cursor:pointer}
 .lp-node.selected .tile{outline:2.5px solid var(--c-bff);outline-offset:2px}
-.lp-node.live-hit .tile{
+.node.live-hit .tile, .lp-node.live-hit .tile{
   box-shadow:0 0 0 2px var(--c-core),0 0 18px color-mix(in srgb,var(--c-core) 60%,transparent);
   animation:lpPulse 1.5s ease-in-out infinite;
 }
@@ -1021,17 +1021,20 @@ async function refreshLivePreview() {
     };
     const hasAuthUser = (data.active_credentials || []).some(s => s.user_id);
     const latestEv = (data.live_events || [])[0];
+    const lastNode = data.last_hit_node || latestEv?.node_id || null;
+    const lastPath = data.last_hit_path || latestEv?.path || "";
     const recentHits = new Set();
-    if (latestEv?.node_id) {
-      recentHits.add(latestEv.node_id);
+    if (lastNode) {
+      recentHits.add(lastNode);
       recentHits.add("lp-spa");
       recentHits.add("lp-bff");
-      if (latestEv.path && latestEv.path.startsWith("/v1/")) {
+      if (hasAuthUser) recentHits.add("lp-user");
+      if (lastPath.startsWith("/v1/")) {
         recentHits.add("lp-jwt");
         recentHits.add("lp-fga");
         recentHits.add("lp-db");
       }
-      if (latestEv.path && latestEv.path.startsWith("/auth/")) {
+      if (lastPath.startsWith("/auth/")) {
         recentHits.add("lp-okta");
         recentHits.add("lp-redis");
       }
@@ -1042,11 +1045,16 @@ async function refreshLivePreview() {
     Object.entries(mapBadge).forEach(([nid, bid]) => {
       const el = document.getElementById(bid);
       const nodeEl = document.getElementById(nid);
+      const mainEl = document.getElementById(nid.replace(/^lp-/, "n-"));
       const st = snaps[nid]?.status || "...";
       const isUp = ["ONLINE", "ACTIVE", "CONFIGURED"].includes(st);
       if (nodeEl) {
         nodeEl.classList.toggle("active", isUp);
         nodeEl.classList.toggle("live-hit", recentHits.has(nid));
+      }
+      if (mainEl) {
+        mainEl.classList.toggle("active", isUp);
+        mainEl.classList.toggle("live-hit", recentHits.has(nid));
       }
       if (el) {
         el.textContent = st;

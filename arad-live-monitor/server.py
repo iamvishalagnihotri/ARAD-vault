@@ -1814,10 +1814,6 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
     terminal_lines: list[str] = []
 
     uv_re = re.compile(r'INFO:\s+\S+\s+-\s+"(GET|POST|PUT|PATCH|DELETE|OPTIONS)\s+(\S+)\s+HTTP/[^"]+"\s+(\d{3})')
-    otel_block_re = re.compile(
-        r'"http\.method":\s*"([^"]+)"[^}]*?"http\.target":\s*"([^"]+)"[^}]*?"http\.status_code":\s*(\d{3})',
-        re.DOTALL,
-    )
 
     for lf in candidates:
         sources.append(lf.name)
@@ -1923,29 +1919,24 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 except Exception:
                     pass
 
-        for om in otel_block_re.finditer(chunk):
-            method, target, code_s = om.group(1), om.group(2), om.group(3)
-            if target in ("/health", "/v1/health", "/v1/models"):
-                continue
-            node_id, stage = _map_path_to_node(target, svc)
-            events.append(
-                {
-                    "source": lf.name,
-                    "service": svc,
-                    "method": method,
-                    "path": target,
-                    "status_code": int(code_s),
-                    "node_id": node_id,
-                    "stage": stage,
-                    "kind": "otel-span",
-                }
-            )
-
+    mru_entries = list(_terminal_lru.values())
     terminal_lines = [
         f"[{e['last_seen']}] [{e['service']}] {e['method']} {e['path']} -> {e['status']} (x{e['hits']})"
-        for e in _terminal_lru.values()
+        for e in mru_entries
     ]
-    return {"log_sources": sources, "events": events[-limit:][::-1], "terminal_lines": terminal_lines}
+    last_hit_node = None
+    last_hit_path = None
+    if mru_entries:
+        top = mru_entries[0]
+        last_hit_path = top["path"]
+        last_hit_node, _ = _map_path_to_node(top["path"], top["service"])
+    return {
+        "log_sources": sources,
+        "events": events[-limit:][::-1],
+        "terminal_lines": terminal_lines,
+        "last_hit_node": last_hit_node,
+        "last_hit_path": last_hit_path,
+    }
 
 
 @app.get("/api/monitor/live-preview")
@@ -2309,6 +2300,8 @@ async def live_preview() -> dict[str, Any]:
         "audit_history": audit_rows,
         "live_events": events,
         "terminal_lines": log_data["terminal_lines"],
+        "last_hit_node": log_data.get("last_hit_node"),
+        "last_hit_path": log_data.get("last_hit_path"),
         "log_sources": log_data["log_sources"],
         "node_snapshots": node_snapshots,
     }
