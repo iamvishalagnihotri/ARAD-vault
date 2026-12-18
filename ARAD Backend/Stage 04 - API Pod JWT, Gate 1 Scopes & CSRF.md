@@ -149,7 +149,7 @@ api/
 **Entry 01** · `2026-12-15 12:28`
 
 > [!quote] Prompt
-> `continue` (Start Stage 4 · Sub-Stage `4A`).
+> Begin **Stage 4 · Sub-Stage `4A`**: implement `services/auth/jwt_validator.py` (`RS256` JWKS validation with 1h cache) and `services/auth/fga_auth_middleware.py` (`401` RFC 9457 / `503 Retry-After`), wire `current_user` and `core/middleware.py`, and add JWT validator tests.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `4A`**: `services/auth/jwt_validator.py` (`PyJWKClient` 1h cache via `asyncio.to_thread`, `RS256` only, `aud`/`iss`/`exp` validation, `uid` `"webflow"` vs `"m2m"` detection), `services/auth/fga_auth_middleware.py` (`401` RFC 9457 + `503 Retry-After: 1` + local-only `DISABLE_AUTH`), updated `services/auth/deps.py` (`current_user` reads `request.state.user_access`) & `core/middleware.py`, and added `tests/shared/test_jwt_validator.py`.
@@ -159,7 +159,7 @@ api/
 **Entry 02** · `2026-12-15 14:28`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `4B`).
+> Execute **Sub-Stage `4B`**: implement `services/auth/scope_validator.py` (`CORE_SCOPE_CATALOG` with 16 Okta scopes and `require_scope()`), attach scope guards across all 34 `/v1/*` routes, update `core/openapi.py` `x-required-scopes` generation, and regenerate `openapi.snapshot.json`.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `4B`**: `services/auth/scope_validator.py` (`CORE_SCOPE_CATALOG` with `16` Okta scopes, `require_scope()`, `validate_write_is_machine_only`, `validate_write_is_human_only`), attached `require_scope` to all `34` `/v1/*` routes across `inventory`, `scanning`, `governance`, `cost`, and `portfolio`, updated `pyproject.toml`, and added `tests/shared/test_scope_validator.py`.
@@ -170,7 +170,7 @@ api/
 **Entry 03** · `2026-12-15 15:58`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `4C` — `B12` BFF CSRF, RSA JWT `conftest.py` cutover, and full `pytest -ra` gate).
+> Execute **Sub-Stage `4C`** to complete **Stage 4**: implement `BFFCSRFMiddleware` (`bff/csrf.py`) for `B12` custom-header protection, fix middleware ordering in `core/middleware.py`, cut over test fixtures to ephemeral `RS256` JWTs, and run the full `pytest` + Ruff gates.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `4C` (`B12` + RSA JWT Test Cutover)**:

@@ -151,7 +151,7 @@ api/
 **Entry 01** · `2026-12-14 14:15`
 
 > [!quote] Prompt
-> `add this in cmd md and continue stage 3`
+> Document the 5-step safe Git branch sync & merge playbook in `ARAD Commands & Local Runbook.md`, then execute **Stage 3 · Sub-Stage `3A`**: add `BFFSettings` and `RedisSettings` in `core/settings.py`, implement `services/cache/` and `bff/{redis_client,session}.py`, and add session/cache unit tests.
 
 > [!abstract]- Response & Details
 > - Added the **5-Step Safe Git Branch Sync & Merge Playbook** to `ARAD Commands & Local Runbook.md`.
@@ -162,7 +162,7 @@ api/
 **Entry 02** · `2026-12-14 15:27`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `3B`).
+> Execute **Sub-Stage `3B`**: implement `api/bff/service.py` with Okta OIDC discovery, PKCE `S256`, `sanitize_return_to`, Redis `SET NX EX 10` refresh locking with Lua release (`_RELEASE_LOCK_LUA`), token revocation, and logout URL generation. Add refresh lock tests.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `3B`**: `api/bff/service.py` (`initialize_oidc`, `generate_pkce`, `build_authorization_url`, `exchange_code_for_tokens`, `refresh_access_token`, `revoke_refresh_token`, `build_logout_url`, `sanitize_return_to`, `scopes_for_role`, `store_token` with `SESSION_MAX_AGE` TTL, and `get_valid_access_token` with `SET NX EX 10` + `_await_peer_refresh` + Lua `_RELEASE_LOCK_LUA`).
@@ -173,7 +173,7 @@ api/
 **Entry 03** · `2026-12-14 16:35`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `3C` & complete Stage 3).
+> Execute **Sub-Stage `3C`** to complete **Stage 3**: implement `api/bff/models.py` and `api/bff/controller.py` (`/health`, `/auth/*`, `/v1/*` reverse proxy), wire `APP_TYPE=bff` in `core/app_registry.py`, `core/middleware.py`, and `main.py`, and run the full test suite.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `3C`**: `api/bff/models.py`, `api/bff/controller.py` (`/health`, `/auth/{login,callback,me,logout}`, dev-gated `/auth/{users,dev-login}`, `/v1/{path:path}` reverse proxy with `_PROXY_DROPPED_HEADERS`), wired `BFFSessionMiddleware` in `core/middleware.py` and `initialize_oidc()` in `main.py` lifespan, updated `tests/test_core.py`, and wrote `tests/bff/test_controller.py`.

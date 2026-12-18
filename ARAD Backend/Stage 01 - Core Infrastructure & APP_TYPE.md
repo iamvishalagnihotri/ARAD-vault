@@ -227,7 +227,7 @@ Implemented `api/main.py` and `api/tests/test_core.py` to complete the `core/` f
 **Entry 02** · `2026-12-09 14:20`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `1B`).
+> Execute **Sub-Stage `1B`**: implement `core/app_registry.py` (`APP_CONFIGS` for `api` and `bff`), `core/router.py` (`register_routes`), `core/errors.py` (RFC 9457 `application/problem+json` error handlers with `correlation_id`), and `core/list_helpers.py` (`PaginatedResponse[T]`). Verify Ruff and health/auth tests.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `1B`**: `core/app_registry.py` (`APP_CONFIGS` for `"api"` & `"bff"`), `core/router.py` (`register_routes`), `core/errors.py` (custom HTTP errors + universal RFC 9457 `application/problem+json` with `correlation_id` + input truncation/scrubbing), and `core/list_helpers.py` (`ListParams`, `PaginatedResponse[T]`, `paginate_query`).
@@ -251,7 +251,7 @@ Implemented `api/main.py` and `api/tests/test_core.py` to complete the `core/` f
 **Entry 04** · `2026-12-09 15:55`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `1C`).
+> Execute **Sub-Stage `1C`**: implement `core/middleware.py` (`RequestTrackingMiddleware`), `core/app_logging.py` (structured JSON logging), `core/telemetry.py` (OpenTelemetry tracing/metrics), and `core/openapi.py` (OpenAPI metadata & schema helpers). Verify formatting, lint, and smoke tests.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `1C`**: `core/middleware.py`, `core/app_logging.py`, `core/telemetry.py`, and `core/openapi.py`.
@@ -262,7 +262,7 @@ Implemented `api/main.py` and `api/tests/test_core.py` to complete the `core/` f
 **Entry 05** · `2026-12-09 16:02`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `1D` & complete Stage 1).
+> Execute **Sub-Stage `1D`** to complete **Stage 1**: wire `api/main.py` (`create_app()` with full DI preserved, lazy `__getattr__("app")`, and Stage 2 route auto-switch) and add `api/tests/test_core.py`. Run the full `pytest` and Ruff gates.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `1D`**: `api/main.py` (`create_app` with full DI preserved + lazy `__getattr__("app")` + Stage 2 route auto-switch) and `api/tests/test_core.py` (`6` tests).

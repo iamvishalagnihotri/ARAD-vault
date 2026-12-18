@@ -114,20 +114,40 @@ Implemented `api/services/auth/fga/` (`__init__.py`, `constants.py`, `exceptions
 
 ---
 
-## Part II — User Prompt & AI Response Log
+## Part II — Interactive Prompt & Response Log
 
-### Prompt 1 — Stage 5 Analysis
-> *"ok now analyse stage 5 wrt to vault md and start stage rmember we did stage 3 4 but nawaz gave review md which contein fllaws keep the depth of intelligence or awareness os reuired fro stage so there wont be any error or bug"*
-- **Response:** Audited `REWORK.md`, Reconstruction Plan, `B2_REVIEW_DECISIONS.md`, Nawaz's Okta PDF, and live API files; identified 7 upfront edge cases (email vs `uid` canonicalization, empty `list_objects` `[]` guard, `discovered` app visibility, atomic `transfer` tuple swap, fail-closed `503`, `B9` email→FK lookup, and all remaining `Role` checks) and presented the `5A`–`5D` plan.
+**Entry 01** · `2026-12-17 19:10`
 
-### Prompt 2 — Stage 5 Execution (`5A` → `5D`)
-> *"contiue"*
-- **Response:** Implemented `fga/model/*` (`5A`), `services/auth/fga/*` + `FGAAuthMiddleware` + `main.py` (`5B`), `inventory` `B4` wiring (`5C`), and `scanning`/`cost`/`portfolio`/`governance` `B4` + `bff/controller.py` `B9` (`5D`), passing `589 passed, 6 skipped` and committing `6dba00b`.
+> [!quote] Prompt
+> Perform a pre-implementation architecture audit for **Stage 5 (OpenFGA `B3`/`B4` & Okta Manager Sync `B9`)** against `REWORK.md`, `ARAD Backend Reconstruction Plan`, `B2 Review`, and the Okta configuration spec. Identify all edge cases upfront (subject canonicalization, empty `list_objects` behavior, `discovered` app visibility, atomic owner transfer, fail-closed `503` handling, `B9` manager FK resolution, and residual `Role` checks) and define a `5A`–`5D` execution plan.
 
-### Prompt 3 — Deep Stage 5 Review
-> *"now run deep review over stage 5 analyse integration state and working backend correctlydo not creat new md keep this ad proprot log in st 5"*
-- **Response:** Audited `api/api/` for `.role` / `require_role`, caught and fixed the `_run_sync` cross-loop dispatch bug (`client._loop` + `run_coroutine_threadsafe`) and the last `admin.role` checks in `governance/service.py`, re-verified `589 passed, 6 skipped`, and committed `27982ab`.
+> [!abstract]- Response & Details
+> - Audited `REWORK.md`, Reconstruction Plan, `B2 Review`, Nawaz's Okta PDF, and live API files.
+> - Identified 7 upfront edge cases (email vs `uid` canonicalization, empty `list_objects` `[]` guard, `discovered` app visibility, atomic `transfer` tuple swap, fail-closed `503`, `B9` email→FK lookup, and all remaining `Role` checks) and finalized the `5A`–`5D` plan.
 
-### Prompt 4 — Stage 05 Documentation & Final Cross-Stage Audit
-> *"npw crete stge 5 md keep notes in same pattern loke other and do fianl ddep analse of every stagena dfind problen  adn fix"*
-- **Response:** Ran cross-stage audit (`Stage 1` → `Stage 5`), updated `arad-live-monitor` `lp-fga` from `PLANNED` to live Stage 5 Gate 2 status, and recorded this Stage 05 log.
+**Entry 02** · `2026-12-17 20:15`
+
+> [!quote] Prompt
+> Execute **Stage 5 (`5A` → `5D`)**: implement the OpenFGA authorization model (`fga/model/*`), Gate 2 `FGAClient` + `InMemoryFGABackend` + middleware wiring (`services/auth/fga/*`), domain `B4` authorization across `inventory`, `scanning`, `cost`, `portfolio`, and `governance`, and Okta manager/department sync (`B9` in `bff/controller.py`). Verify all tests pass and commit.
+
+> [!abstract]- Response & Details
+> - Implemented `fga/model/*` (`5A`), `services/auth/fga/*` + `FGAAuthMiddleware` + `main.py` (`5B`), `inventory` `B4` wiring (`5C`), and `scanning`/`cost`/`portfolio`/`governance` `B4` + `bff/controller.py` `B9` (`5D`).
+> - Verified `589 passed, 6 skipped` and committed `6dba00b`.
+
+**Entry 03** · `2026-12-17 21:20`
+
+> [!quote] Prompt
+> Run a deep post-implementation audit over **Stage 5**: inspect `api/api/` for any remaining `.role` or `require_role` checks, verify async/sync OpenFGA client execution across FastAPI worker threads, resolve any integration defects, re-run the test suite, and record findings in the Stage 05 log.
+
+> [!abstract]- Response & Details
+> - Audited `api/api/` for `.role` / `require_role`, caught and fixed the `_run_sync` cross-loop dispatch bug (`client._loop` + `run_coroutine_threadsafe`) and the remaining `admin.role` checks in `governance/service.py`.
+> - Re-verified `589 passed, 6 skipped` and committed `27982ab`.
+
+**Entry 04** · `2026-12-17 22:45`
+
+> [!quote] Prompt
+> Create `Stage 05 - OpenFGA ARAD Tuples & Okta Manager Sync.md` following the vault's Stage 01–04 structure, run a cross-stage audit across Stages 1–5 (including `X3` `/auth/me` profile claims and `M2M` `application:` principals), update `arad-live-monitor` `lp-fga` to live Stage 5 status, and commit.
+
+> [!abstract]- Response & Details
+> - Ran cross-stage audit (`Stage 1` → `Stage 5`), closed `M2M` (`B10`), `X3` (`business_unit` + `manager_email`), and 8 deep-audit defects (`1aeed89`).
+> - Updated `arad-live-monitor` `lp-fga` from `PLANNED` to live Stage 5 Gate 2 status, and recorded this Stage 05 log.

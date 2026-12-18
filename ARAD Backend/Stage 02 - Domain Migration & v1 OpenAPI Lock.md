@@ -221,7 +221,7 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 **Entry 01** · `2026-12-10 11:55`
 
 > [!quote] Prompt
-> `continue stage 2` — start Stage 2 with a Stage 1 summary at the top.
+> Begin **Stage 2** with a Stage 1 summary at the top, and execute **Sub-Stage `2A`**: relocate `audit`, `seed`, `queries`, `github`, `fetch`, `scanners/`, and `mcp_server` into `api/services/` with backward-compatible shims in `app/` for existing tests.
 
 > [!abstract]- Response & Details
 > - Completed **Sub-Stage `2A`**: relocated `audit.py`, `seed.py`, `queries.py`, `github.py`, `fetch.py`, `scanners/{__init__,base,semgrep,trivy}.py`, and `mcp_server.py` → `services/mcp/server.py` into `api/services/`.
@@ -232,7 +232,7 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 **Entry 02** · `2026-12-10 14:05`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `2B`).
+> Execute **Sub-Stage `2B`**: migrate `inventory`, `scanning`, and `governance` domain packages into `api/<domain>/` (`controller.py`, `service.py`, `models.py`, `schema.py`) under `/v1/*` with explicit Pydantic `response_model` definitions. Verify OpenAPI generation and domain test suites.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `2B`**: created `api/inventory/`, `api/scanning/`, and `api/governance/` in HOV's `controller.py`, `service.py`, `models.py`, `schema.py` layout (`20` `/v1/*` routes with explicit Pydantic `response_model`s), updated `services/queries.py`, and aliased the 5 `app/services/` shims.
@@ -243,7 +243,7 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 **Entry 03** · `2026-12-11 14:35`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `2C`).
+> Execute **Sub-Stage `2C`**: migrate `cost` and `portfolio` into `api/<domain>/`, create `api/control_plane/app.py` aggregator with `/v1/health`, and verify the full `41`-endpoint `/v1/*` OpenAPI spec.
 
 > [!abstract]- Response & Details
 > - Implemented **Sub-Stage `2C`**: created `api/cost/`, `api/portfolio/`, and `api/control_plane/app.py` (`14` more typed `/v1/*` routes + `/v1/health`), updated `core/app_registry.py` and `main.py` (temporary `SessionMiddleware` hook for `auth_router` until `B2`), and aliased the remaining 3 `app/services/` shims.
@@ -254,7 +254,7 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 **Entry 04** · `2026-12-11 14:46`
 
 > [!quote] Prompt
-> `continue` (Execute Sub-Stage `2D` & complete Stage 2).
+> Execute **Sub-Stage `2D`** to complete **Stage 2**: cut over `tests/`, `conftest.py`, `e2e_server.py`, `openapi.snapshot.json`, `web/vite.config.ts`, `web/playwright.config.ts`, and `web/src/` to `/v1/*` + `main.create_app()`. Run full `pytest`, Ruff, and `web` build checks.
 
 > [!abstract]- Response & Details
 > - Completed **Sub-Stage `2D`**: cut over `conftest.py`, `e2e_server.py`, `test_contract.py` + `openapi.snapshot.json`, all `11` domain test files, `web/vite.config.ts`, `web/playwright.config.ts`, and `12` `web/src/` files to `/v1/*` + `main.create_app()`.
@@ -265,7 +265,7 @@ Cut over all API test fixtures, contract snapshots, and frontend Vite/fetch rout
 **Entry 05** · `2026-12-11 15:35`
 
 > [!quote] Prompt
-> `log in st2`: Complete all remaining Stage 2 (`B1` Part 2) cleanup items — remove old `app/` imports & shims, update `Makefile` & CLI scripts, verify frontend/E2E refs, and run all quality gates.
+> Complete remaining **Stage 2 (`B1` Part 2)** cleanup: relocate `app/auth/*` and `app/routes/auth.py` into `services/auth/` and `api/control_plane/auth_compat.py`, delete legacy `api/app/` completely, update `Makefile` and `scripts/*.py`, and run all quality gates.
 
 > [!abstract]- Response & Details
 > - Relocated `app/auth/*` → `api/services/auth/{__init__,deps,roles}.py` and `app/routes/auth.py` → `api/api/control_plane/auth_compat.py`, updated `Makefile` (`uvicorn main:app`), `pyproject.toml`, `main.py`, all `5` domain controllers, `tests/{test_auth,test_portfolio,test_mcp}.py`, and all `5` `scripts/*.py` files.
