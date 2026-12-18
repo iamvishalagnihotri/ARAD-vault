@@ -67,17 +67,17 @@ except Exception:
 
 
 def _read_monitor_env() -> dict[str, str]:
-    env_path = HERE / ".env"
-    parsed: dict[str, str] = {}
-    if not env_path.exists():
-        return parsed
-    for raw in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        parsed[k.strip()] = v.strip().strip('"').strip("'")
-    return parsed
+    for env_path in (HERE / ".private" / ".env", HERE / ".env"):
+        if env_path.exists():
+            parsed: dict[str, str] = {}
+            for raw in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                parsed[k.strip()] = v.strip().strip('"').strip("'")
+            return parsed
+    return {}
 
 
 def _kill_ports(*ports: int) -> None:

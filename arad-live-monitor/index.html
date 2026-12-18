@@ -1088,12 +1088,19 @@ async function refreshLivePreview() {
 let homeState = { domain: "inventory", appId: "1", apps: [] };
 
 const HOME_DOMAINS = {
-  inventory: { node: "n-inv", entryPath: "/v1/inventory/apps", label: "Inventory" },
-  scanning:  { node: "n-scan", entryPath: "/v1/scanning/apps/{id}/scans", label: "Scanning" },
-  governance:{ node: "n-gov", entryPath: "/v1/governance/requests", label: "Governance" },
-  cost:      { node: "n-cost", entryPath: "/v1/cost/showback", label: "Cost" },
-  portfolio: { node: "n-port", entryPath: "/v1/portfolio", label: "Portfolio" }
+  inventory: { node: "n-inv", entryPath: "/v1/inventory/apps", webPath: "/applications", label: "Inventory" },
+  scanning:  { node: "n-scan", entryPath: "/v1/scanning/apps/{id}/scans", webPath: "/security", label: "Scanning" },
+  governance:{ node: "n-gov", entryPath: "/v1/governance/requests", webPath: "/approvals", label: "Governance" },
+  cost:      { node: "n-cost", entryPath: "/v1/cost/showback", webPath: "/cost", label: "Cost" },
+  portfolio: { node: "n-port", entryPath: "/v1/portfolio", webPath: "/", label: "Portfolio" }
 };
+
+function openAradWeb(path) {
+  const base = activeAuthMode === "oidc" ? "http://localhost:5173" : "http://127.0.0.1:5173";
+  const url = `${base}${path}`;
+  window.open(url, "arad_live_app");
+  return url;
+}
 
 function syncUserSelect(val) {
   const h = document.getElementById("homeUserSelect");
@@ -1137,6 +1144,13 @@ async function selectHomeDomain(domain, btn) {
   renderHomeBranch(domain);
   const cfg = HOME_DOMAINS[domain];
   if (cfg) {
+    if (activeAuthMode === "oidc") {
+      const url = openAradWeb(cfg.webPath || "/");
+      setLivePath(["n-user","n-spa","n-bff","n-redis",cfg.node,"n-db"], ["f-user-spa","f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api"]);
+      showOut(`Open Live ARAD: ${cfg.label}`, 200, { mode: "oidc", navigated_to: url, note: "Driven via real ARAD website using your browser Okta session" });
+      setTimeout(refreshLivePreview, 800);
+      return;
+    }
     const path = cfg.entryPath.replace("{id}", homeState.appId || "1");
     if (btn) btn.classList.add("running");
     await runProxy(path, cfg.node);
@@ -1453,6 +1467,21 @@ async function pingStatus() {
 
 async function runAction(action, label, nodes, arrows) {
   setLivePath(nodes, arrows);
+  if (activeAuthMode === "oidc" && action === "me") {
+    const lp = await fetch("/api/monitor/live-preview").then(x => x.json());
+    const users = (lp.active_credentials || []).filter(s => s.user_id);
+    showOut("Live Okta Session (Passive Redis Observation)", users.length ? 200 : 401, {
+      mode: "oidc",
+      signed_in_users: users,
+      lp_user: lp.node_snapshots?.["lp-user"]?.live_condition || null
+    });
+    return;
+  }
+  if (activeAuthMode === "oidc" && action === "logout") {
+    const url = openAradWeb("/");
+    showOut("Live ARAD Logout", 200, { mode: "oidc", opened: url, note: "Click Sign out in the ARAD header to end your real Okta session" });
+    return;
+  }
   const email = document.getElementById("userSelect").value;
   const r = await fetch("/api/monitor/test-flow", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -1464,6 +1493,13 @@ async function runAction(action, label, nodes, arrows) {
 
 async function runProxy(path, targetNode, method = "GET", payload = null) {
   setLivePath(["n-spa","n-bff","n-redis",targetNode,"n-db"], ["f-spa-bff","f-bff-plat","f-bff-bus","f-bus","f-bus-api"]);
+  if (activeAuthMode === "oidc") {
+    const cfg = HOME_DOMAINS[homeState.domain];
+    const url = openAradWeb(cfg?.webPath || "/");
+    showOut(`Live ARAD (${method} ${path})`, 200, { mode: "oidc", opened: url, note: "Monitor observes real ARAD traffic without sending unauthenticated client calls" });
+    setTimeout(refreshLivePreview, 800);
+    return;
+  }
   const r = await fetch("/api/monitor/test-flow", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "proxy", path, method, payload })

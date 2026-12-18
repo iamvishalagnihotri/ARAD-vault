@@ -13,3 +13,7 @@ tfplan*
 
 arad-live-monitor/.logs/
 arad-live-monitor/__pycache__/
+
+arad-live-monitor/.private/
+arad-live-monitor/.env
+
