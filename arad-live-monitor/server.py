@@ -1810,6 +1810,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
                 pass
 
     candidates = sorted(all_candidates, key=lambda p: p.stat().st_mtime, reverse=True)[:4]
+    candidates = list(reversed(candidates))
     terminal_lines: list[str] = []
 
     uv_re = re.compile(r'INFO:\s+\S+\s+-\s+"(GET|POST|PUT|PATCH|DELETE|OPTIONS)\s+(\S+)\s+HTTP/[^"]+"\s+(\d{3})')
@@ -1853,7 +1854,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
             m = uv_re.search(s)
             if m:
                 method, path, code_s = m.group(1), m.group(2), m.group(3)
-                if path == "/health" or path == "/v1/health":
+                if path in ("/health", "/v1/health", "/v1/models"):
                     continue
                 lru_key = f"{svc}|{method}|{path}|{code_s}"
                 if lru_key in _terminal_lru:
@@ -1881,7 +1882,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
             m = uv_re.search(s)
             if m:
                 method, path, code_s = m.group(1), m.group(2), m.group(3)
-                if path == "/health" or path == "/v1/health":
+                if path in ("/health", "/v1/health", "/v1/models"):
                     continue
                 node_id, stage = _map_path_to_node(path, svc)
                 events.append(
@@ -1924,7 +1925,7 @@ def _tail_arad_logs(limit: int = 40) -> dict[str, Any]:
 
         for om in otel_block_re.finditer(chunk):
             method, target, code_s = om.group(1), om.group(2), om.group(3)
-            if target in ("/health", "/v1/health"):
+            if target in ("/health", "/v1/health", "/v1/models"):
                 continue
             node_id, stage = _map_path_to_node(target, svc)
             events.append(

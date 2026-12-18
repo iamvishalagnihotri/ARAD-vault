@@ -1019,13 +1019,26 @@ async function refreshLivePreview() {
       "lp-inv": "lpb-inv", "lp-scan": "lpb-scan", "lp-gov": "lpb-gov",
       "lp-cost": "lpb-cost", "lp-port": "lpb-port", "lp-compat": "lpb-compat", "lp-db": "lpb-db"
     };
-    const recentHits = new Set((data.live_events || []).slice(0, 8).map(e => e.node_id).filter(Boolean));
     const hasAuthUser = (data.active_credentials || []).some(s => s.user_id);
-    if (hasAuthUser) {
+    const latestEv = (data.live_events || [])[0];
+    const recentHits = new Set();
+    if (latestEv?.node_id) {
+      recentHits.add(latestEv.node_id);
+      recentHits.add("lp-spa");
+      recentHits.add("lp-bff");
+      if (latestEv.path && latestEv.path.startsWith("/v1/")) {
+        recentHits.add("lp-jwt");
+        recentHits.add("lp-fga");
+        recentHits.add("lp-db");
+      }
+      if (latestEv.path && latestEv.path.startsWith("/auth/")) {
+        recentHits.add("lp-okta");
+        recentHits.add("lp-redis");
+      }
+    } else if (hasAuthUser) {
       recentHits.add("lp-user");
       recentHits.add("lp-redis");
     }
-    if (data.stack?.spa_5173?.online) recentHits.add("lp-spa");
     Object.entries(mapBadge).forEach(([nid, bid]) => {
       const el = document.getElementById(bid);
       const nodeEl = document.getElementById(nid);
@@ -1122,6 +1135,7 @@ async function homeSignIn(btn) {
 }
 
 async function refreshHomeApps() {
+  if (activeAuthMode === "oidc") return;
   try {
     const res = await fetch("/api/monitor/test-flow", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1441,7 +1455,15 @@ async function toggleAuthMode() {
     const data = await res.json();
     syncAuthModeUi(data.auth_mode || nextMode, data.bff_url, data.api_url);
     showOut(`Auth Mode -> ${nextMode.toUpperCase()}`, res.status, data);
-    await pingStatus();
+    await document.querySelectorAll("#mainCanvas .node").forEach(el => {
+  const lpId = el.id ? el.id.replace(/^n-/, "lp-") : "";
+  if (lpId) {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", () => selectLiveNode(lpId));
+  }
+});
+
+pingStatus();
   } catch (err) {
     syncAuthModeUi(activeAuthMode, activeBffUrl);
     showOut("Auth Mode Switch Error", 500, { error: String(err) });
@@ -1559,6 +1581,14 @@ document.querySelectorAll(".node").forEach(n => {
 });
 
 renderHomeBranch("inventory");
+document.querySelectorAll("#mainCanvas .node").forEach(el => {
+  const lpId = el.id ? el.id.replace(/^n-/, "lp-") : "";
+  if (lpId) {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", () => selectLiveNode(lpId));
+  }
+});
+
 pingStatus();
 </script>
 </body>
