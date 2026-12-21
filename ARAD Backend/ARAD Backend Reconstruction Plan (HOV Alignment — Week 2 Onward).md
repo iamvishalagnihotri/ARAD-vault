@@ -28,6 +28,22 @@ tags:
 
 ---
 
+## Master Stage & Sub-Stage Map
+
+| Stage | Sub-Stages | Dedicated Vault Log | Branch (`off dev-vishal`) | Track & `REWORK.md` IDs | Status | Core Gate / ARAD Ideology Check |
+| ----: | ---------- | -------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| **0** | `0A`–`0B` | [[Stage 00 - Pre-Flight & B1 Freeze Lock]] | `dev` (`.gitignore` tidy) | `D12` freeze prep | `done` | `536 passed, 6 skipped`, Ruff clean, `1` Alembic head, `224` `/api` refs mapped |
+| **1** | `1A`–`1D` | [[Stage 01 - Core Infrastructure & APP_TYPE]] | `feat/b1-backend-restructure` | **Nawaz + Vishal:** `B1` Part 1 (`D10`) | `done` | `core/` skeleton, `Settings(_env_file=None)`, `APP_TYPE`, universal RFC 9457, `create_app` DI preserved |
+| **2** | `2A`–`2D` | [[Stage 02 - Domain Migration & v1 OpenAPI Lock]] | `dev-vishal` | **Vishal + Nawaz:** `B1` Part 2 (`F2`/`P2` unblock) | `done` | All 5 domains on `/v1`, typed `models.py`, updated `openapi.snapshot.json`, `536+` tests & E2E green |
+| **3** | `3A`–`3C` | [[Stage 03 - BFF Pod, Redis Session & Okta PKCE]] | `dev-vishal` | **Vishal:** `B2` Part 1 (`D8`) | `done` | Zero tokens in browser JS; Redis `SET NX` refresh lock + Lua unlock; `/auth/me` + `AUTH_MODE=dev` gated |
+| **4** | `4A`–`4C` | [[Stage 04 - API Pod JWT, Gate 1 Scopes & CSRF]] | `dev-vishal` | **Vishal:** `B2` Part 2 + `B12` | `done` | `RS256` JWKS verification (`401`/`503`); `require_scope` on all `/v1/*`; CSRF header returns `403`; `566 passed` |
+| **5** | `5A`–`5D` | [[Stage 05 - OpenFGA ARAD Tuples & Okta Manager Sync]] | `dev-vishal` (`feat/p2-openfga` merged `9b7b098`) | **Vishal + Bhuvan:** `B3`, `B4` inv, `B9`, `P2` OpenFGA | `done` | Real OpenFGA SDK in Compose (`"OpenFGA SDK client initialized"`), `32` tuples seeded, `598 passed`, Ruff clean |
+| **5.5** | `Step 1`–`5` | [[Vishal - Decisions and Work Plan (21 Dec 2026)]] | `feat/fga-d1-d5-model` → separate branches per step | **Vishal:** `D-1`–`D-5`, Issues 1–5, `D-3` (Nawaz `B3` review) | `next` | `user.manager` read-only, `platform.viewer`, `on_duplicate`/`on_missing`, OpenFGA-before-DB, remove `_ensure_local_fga_seeded`, login tuple sync, Gate 2 leftovers; PR to `dev` after Steps 1–4 |
+| **6** | `6A`–`6D` | [[Stage 06 - Postgres, Snyk, MCP & Compose Integration]] | `feat/b5-postgres` · `feat/b6-snyk` · `feat/b10-mcp` · `feat/b11-rw` | **Vishal (taken over):** `B5`, `B10`, `B6` · **Nawaz:** `B4` gov, `B11` (`D7`) · **Bhuvan:** `P3`–`P4` | `not_started` | `alembic upgrade head` + full pytest on Postgres CI; Okta M2M HTTP MCP; Snyk adapter with recorded JSON; `P3` K8s |
+| **7** | `7A`–`7B` | [[Stage 07 - Sprint 1 Backstage & AWS Cost Explorer]] | `feat/b7-backstage-catalog` · `feat/b8-cost-explorer` | **Vishal:** `B7`, `B8` (`D1`, `D4`, `D13`) | `not_started` | Live Backstage catalog (`register_app` + `catalog_ref`) & `arad-app` Cost Explorer (`P6`) behind fallbacks |
+
+---
+
 ## 1. Completed Foundation (`dev-vishal` at `a1136b7`)
 
 - **Core, `/v1/*` Domains & Contract Lock (`B1`):** All 5 domains (`inventory`, `scanning`, `governance`, `cost`, `portfolio`) run under `/v1/*` with `APP_TYPE=api|bff`, RFC 9457 errors, and typed Pydantic models.
