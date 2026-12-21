@@ -151,3 +151,37 @@ Implemented `api/services/auth/fga/` (`__init__.py`, `constants.py`, `exceptions
 > [!abstract]- Response & Details
 > - Ran cross-stage audit (`Stage 1` → `Stage 5`), closed `M2M` (`B10`), `X3` (`business_unit` + `manager_email`), and 8 deep-audit defects (`1aeed89`).
 > - Updated `arad-live-monitor` `lp-fga` from `PLANNED` to live Stage 5 Gate 2 status, and recorded this Stage 05 log.
+
+**Entry 05** · `2026-12-21 13:46`
+
+> [!quote] Prompt
+> Analyse `origin/feat/p2-openfga` for Docker + OpenFGA completeness and merge conflicts against `dev-vishal`. After approval, merge it into `dev-vishal` without altering upstream branch logic, and verify the local OpenFGA stack end-to-end inside `arad-live-monitor`.
+
+> [!abstract]- Response & Details
+> - Merged `origin/feat/p2-openfga` (`62385e8`) cleanly into `dev-vishal` (`9b7b098`, `8` files changed, `0` conflicts): added `openfga-postgres`, `openfga-migrate`, `openfga` (`v1.15.1`, `:8080` API + `:3000/playground`), `scripts/fga_bootstrap.sh`, `scripts/seed_fga.py`, and `api/tests/scripts/test_seed_fga.py`.
+> - Started OpenFGA + Postgres via Docker Compose, bootstrapped store (`01MABV3NTB80AN69MRZE8S6M37`) and modular model (`01MABV3QQ7GQA966EW1G7061MJ`) with `openfga/cli:v0.9.0`, and seeded **`32` starting tuples** (`facts_found=32 already_there=0 written=32 extra=0`).
+> - Verified in `arad-live-monitor` (`Review Verify` + `Live Preview` → `lp-fga`): **`mode: "real OpenFGA SDK"`**, API log **`"OpenFGA SDK client initialized"`**, `compose_has_openfga_service: true`, `openfga_store_id_set: true`.
+
+**Entry 06** · `2026-12-21 14:55`
+
+> [!quote] Prompt
+> Diagnose why `http://localhost:8000/auth/login` returned Python `http.server` `404` while `http://127.0.0.1:8000/auth/login` returned `302` to Okta, resolve the port conflict without modifying merged branch code, and verify all ARAD, OpenFGA, and Monitor links.
+
+> [!abstract]- Response & Details
+> - Root cause: external `python.exe -m http.server 8000` (`PID 24532`, parent `pwsh.exe` `PID 23796`) was occupying IPv6 `[::]:8000`, shadowing `ARAD BFF` (`127.0.0.1:8000`) and Vite's `/auth` proxy.
+> - Terminated `PID 23796`/`24532` and verified all links live: `:5173/` (`200`), `:5173/auth/login` (`302`), `:8000/health` (`200`), `:8000/auth/login` (`302`), `:8001/v1/health` (`200`), `:8080/healthz` (`200`), `:3000/playground` (`200`), and `:5175` monitor endpoints (`200`).
+
+**Entry 07** · `2026-12-21 15:25`
+
+> [!quote] Prompt
+> Fix the remaining Ruff `I001` import ordering issue in `api/tests/scripts/test_seed_fga.py`, run full `api/` pytest, Ruff lint/format, `web/` build, and live service/monitor verification, then push both `dev-vishal` and `ARAD vault`.
+
+> [!abstract]- Response & Details
+> - Fixed `I001` in `api/tests/scripts/test_seed_fga.py` (`ruff check --fix`).
+> - Full verification gates:
+>   - `uv run ruff check .` → **`All checks passed!`**
+>   - `uv run ruff format --check .` → **`110 files already formatted`**
+>   - `uv run pytest -q` → **`598 passed, 6 skipped`**
+>   - `npm run build` (`web/`) → **`✓ built in 880ms`**
+>   - Live verification across all **14** endpoints (`:5173`, `:8000`, `:8001`, `:8080`, `:3000/playground`, `:5175`) → **`[OK]`** (`real OpenFGA SDK`, `Compose has OpenFGA: True`, `Compat removed: True`).
+> - Added circular refresh button (`#homeRefreshBtn`, `fb1bf06`) to the Monitor Home panel right.
