@@ -102,6 +102,14 @@ body{
   border-color:color-mix(in srgb,var(--c-auth) 45%,transparent);
 }
 .mode-toggle.switching{opacity:.65;pointer-events:none}
+.refresh-circle-btn{
+  width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--text);cursor:pointer;
+  transition:border-color .15s,background .15s,transform .15s;flex-shrink:0;
+}
+.refresh-circle-btn:hover{border-color:var(--c-core);color:var(--c-core);transform:scale(1.06)}
+.refresh-circle-btn.spinning i{animation:spin360 .65s linear infinite}
+@keyframes spin360{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .theme-toggle{
   position:relative;width:50px;height:25px;border-radius:99px;cursor:pointer;border:1px solid var(--border);
   background:var(--surface-2);display:flex;align-items:center;padding:3px;
@@ -396,13 +404,16 @@ pre{
       <button class="tab-btn dev-only-tab" onclick="filterStage('4', this)">Stage 4</button>
       <button class="tab-btn" onclick="filterStage('db', this)">Database &amp; Redis</button>
       <button class="tab-btn" onclick="filterStage('all', this)">All</button>
-      <div class="tab-right">
+      <div class="tab-right" style="display:flex;align-items:center;gap:8px">
         <select id="userSelect" onchange="syncUserSelect(this.value)">
           <option value="adam.admin@example.com">adam.admin@example.com (platform_admin)</option>
           <option value="lena.leader@example.com">lena.leader@example.com (leadership)</option>
           <option value="maria.manager@example.com">maria.manager@example.com (manager)</option>
           <option value="dev.one@example.com">dev.one@example.com (developer)</option>
         </select>
+        <button class="refresh-circle-btn" id="homeRefreshBtn" onclick="refreshAllMonitor()" title="Refresh status, session, and live feed" aria-label="Refresh">
+          <i class="fa-solid fa-rotate-right"></i>
+        </button>
       </div>
     </div>
     <div class="tab-pane">
@@ -1492,6 +1503,16 @@ pingStatus();
   } catch (err) {
     syncAuthModeUi(activeAuthMode, activeBffUrl);
     showOut("Auth Mode Switch Error", 500, { error: String(err) });
+  }
+}
+
+async function refreshAllMonitor() {
+  const btn = document.getElementById("homeRefreshBtn");
+  if (btn) btn.classList.add("spinning");
+  try {
+    await Promise.all([pingStatus(), refreshLivePreview()]);
+  } finally {
+    if (btn) setTimeout(() => btn.classList.remove("spinning"), 250);
   }
 }
 
