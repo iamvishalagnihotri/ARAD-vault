@@ -420,7 +420,6 @@ pre{
       <!-- Universal Interactive App Flow Tree (Home Tab) -->
       <div id="homeTree" class="home-tree">
         <div class="tree-level">
-          <span class="tree-badge">1 · LOGIN SCREEN</span>
           <select id="homeUserSelect" class="tree-select" onchange="onHomeUserChange(this.value)">
             <option value="adam.admin@example.com">adam.admin@example.com (platform_admin)</option>
             <option value="lena.leader@example.com">lena.leader@example.com (leadership)</option>
@@ -428,23 +427,13 @@ pre{
             <option value="dev.one@example.com">dev.one@example.com (developer)</option>
           </select>
           <span class="tree-badge" id="oidcUserBox" style="display:none">LIVE OKTA: checking...</span>
-          <button class="test-box" id="homeLoginBtn" onclick="homeSignIn(this)"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Open Login / Dev Sign-In</button>
+          <button class="test-box" id="homeLoginBtn" onclick="homeSignIn(this)"><i class="fa-solid fa-right-to-bracket" style="color:var(--c-bff)"></i> Sign In</button>
           <button class="test-box" onclick="runBox(this, () => runAction('me', 'GET /auth/me', ['n-spa','n-bff','n-redis'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-id-card" style="color:var(--c-core)"></i> GET /auth/me</button>
-          <button class="test-box" onclick="runBox(this, openOktaLogin)"><i class="fa-brands fa-openid" style="color:var(--c-okta)"></i> Open Okta Login</button>
-          <button class="test-box" onclick="window.open(activeAuthMode === 'oidc' ? 'http://localhost:5173' : 'http://127.0.0.1:5173', '_blank')"><i class="fa-brands fa-react" style="color:var(--c-core)"></i> Open Website (:5173)</button>
-          <button class="test-box" onclick="runBox(this, runReviewVerify)"><i class="fa-solid fa-clipboard-check" style="color:var(--c-authz)"></i> Review Verify</button>
+          <button class="test-box" onclick="window.open(activeAuthMode === 'oidc' ? 'http://localhost:5173' : 'http://127.0.0.1:5173', '_blank')"><i class="fa-brands fa-react" style="color:var(--c-core)"></i> Website (:5173)</button>
           <button class="test-box" onclick="runBox(this, () => runAction('logout', 'POST /auth/logout', ['n-spa','n-bff','n-redis','n-okta'], ['f-spa-bff','f-bff-plat']))"><i class="fa-solid fa-power-off" style="color:var(--c-redis)"></i> Logout</button>
         </div>
 
         <div class="tree-level">
-          <span class="tree-badge">2 · APP DOMAINS</span>
-          <select id="homeDomainSelect" class="tree-select" onchange="selectHomeDomain(this.value)">
-            <option value="inventory">Inventory (/v1/inventory)</option>
-            <option value="scanning">Scanning (/v1/scanning)</option>
-            <option value="governance">Governance (/v1/governance)</option>
-            <option value="cost">Cost (/v1/cost)</option>
-            <option value="portfolio">Portfolio (/v1/portfolio)</option>
-          </select>
           <button class="test-box dom-btn selected-node" data-domain="inventory" onclick="selectHomeDomain('inventory', this)"><i class="fa-solid fa-boxes-stacked" style="color:var(--c-core)"></i> Inventory</button>
           <button class="test-box dom-btn" data-domain="scanning" onclick="selectHomeDomain('scanning', this)"><i class="fa-solid fa-magnifying-glass-chart" style="color:var(--c-okta)"></i> Scanning</button>
           <button class="test-box dom-btn" data-domain="governance" onclick="selectHomeDomain('governance', this)"><i class="fa-solid fa-gavel" style="color:var(--c-bff)"></i> Governance</button>
@@ -453,6 +442,16 @@ pre{
         </div>
 
         <div class="tree-branch" id="homeBranchActions"></div>
+
+        <div class="tree-level">
+          <button class="test-box" onclick="runBox(this, () => runTeamCheck('stage_55', 'Stage 5.5 Verify (D-1..D-5, C3, ENV)'))"><i class="fa-solid fa-check-double" style="color:var(--c-authz)"></i> Stage 5.5</button>
+          <button class="test-box" onclick="runBox(this, runReviewVerify)"><i class="fa-solid fa-clipboard-check" style="color:var(--c-authz)"></i> Review Verify</button>
+          <button class="test-box" onclick="runBox(this, () => runTeamCheck('openfga_server', 'OpenFGA :8080 (Bhuvan/Vishal)'))"><i class="fa-solid fa-diagram-project" style="color:var(--c-bff)"></i> OpenFGA :8080</button>
+          <button class="test-box" onclick="window.open('http://localhost:3000/playground', '_blank')"><i class="fa-solid fa-flask" style="color:var(--c-core)"></i> Playground :3000</button>
+          <button class="test-box" onclick="runBox(this, () => runTeamCheck('k8s_terraform', 'K8s / EKS & Terraform (Bhuvan)'))"><i class="fa-solid fa-cloud" style="color:var(--c-okta)"></i> K8s / Terraform</button>
+          <button class="test-box" onclick="runBox(this, () => runTeamCheck('backstage', 'Backstage & Demo Repos (Nawaz/B7)'))"><i class="fa-solid fa-cubes" style="color:var(--c-support)"></i> Backstage</button>
+          <button class="test-box" onclick="runBox(this, () => runTeamCheck('branches', 'Git Branches · Vishal, Nawaz & Bhuvan'))"><i class="fa-solid fa-code-branch" style="color:var(--c-redis)"></i> Branches</button>
+        </div>
       </div>
 
       <!-- Column-Grouped Stage Test Boxes -->
@@ -560,7 +559,7 @@ pre{
       </div>
       <div id="livePreviewBanner" class="lp-banner">
         <span class="lp-pill"><i class="fa-solid fa-eye"></i> PASSIVE LIVE PREVIEW · ZERO INTERFERENCE</span>
-        <span class="lp-meta" id="lpMetaText">Watching live ARAD BFF (:8001), API (:8000), Redis (:6379), SQLite, and Okta sessions. Click any architecture box below to inspect live condition &amp; history.</span>
+        <span class="lp-meta" id="lpMetaText">Watching live ARAD BFF (:8000), API (:8001), Redis (:6379), OpenFGA (:8080), SQLite, Okta, and team branches. Click any node to inspect live state.</span>
         <button class="lay-btn" id="lpPollBtn" onclick="toggleLivePoll()" style="margin-left:auto"><i class="fa-solid fa-pause"></i> Pause (2s)</button>
       </div>
       <div id="stageFlows" class="stage-flows" style="display:none"></div>
@@ -577,7 +576,7 @@ pre{
         <div class="flow lit" id="lpf-spa-edge"><span class="flow-label">CSRF/CORS</span><span class="flow-line"></span></div>
         <div class="node lp-node" id="lp-edge" onclick="selectLiveNode('lp-edge')"><div class="tile t-compat"><i class="fa-solid fa-filter"></i></div><div class="node-label">Edge Guard</div><div class="node-sub">B12/X2</div><span class="lp-badge-mini" id="lpb-edge">ACTIVE</span></div>
         <div class="flow lit" id="lpf-edge-bff"><span class="flow-label">bff.sid</span><span class="flow-line"></span></div>
-        <div class="node lp-node" id="lp-bff" onclick="selectLiveNode('lp-bff')"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub" id="lpBffPortSub">:8001</div><span class="lp-badge-mini" id="lpb-bff">...</span></div>
+        <div class="node lp-node" id="lp-bff" onclick="selectLiveNode('lp-bff')"><div class="tile t-bff"><i class="fa-solid fa-shield-halved"></i></div><div class="node-label">ARAD BFF</div><div class="node-sub" id="lpBffPortSub">:8000</div><span class="lp-badge-mini" id="lpb-bff">...</span></div>
       </div>
 
       <div class="platform-zone">
@@ -600,15 +599,16 @@ pre{
 
     <div style="flex:1;display:flex;flex-direction:column;gap:18px">
       <div class="eks-zone">
-        <div class="eks-label" id="lpApiPodLabel">ARAD FULL-STACK API &amp; AUTHZ POD (APP_TYPE=api :8000)</div>
+        <div class="eks-label" id="lpApiPodLabel">ARAD API, AUTHZ &amp; PLATFORM (:8001)</div>
         <div class="svc-row">
           <div class="branch" id="lpf-bus-authz"><span class="flow-label">Gate 1/2</span><span class="flow-line"></span></div>
           <div class="card">
-            <div class="card-head"><span class="dot" style="background:var(--c-authz)"></span><h3 style="color:var(--c-authz)">Middleware &amp; AuthZ Pipeline</h3></div>
             <div class="card-body">
               <div class="grid">
                 <div class="node lp-node" id="lp-jwt" onclick="selectLiveNode('lp-jwt')"><div class="tile t-bff"><i class="fa-solid fa-id-badge"></i></div><div class="node-label">JWT + Gate 1</div><div class="node-sub">require_scope</div><span class="lp-badge-mini" id="lpb-jwt">...</span></div>
-                <div class="node lp-node" id="lp-fga" onclick="selectLiveNode('lp-fga')"><div class="tile t-bff"><i class="fa-solid fa-diagram-project"></i></div><div class="node-label">OpenFGA Gate 2</div><div class="node-sub">Stage 5 ReBAC</div><span class="lp-badge-mini" id="lpb-fga">...</span></div>
+                <div class="node lp-node" id="lp-fga" onclick="selectLiveNode('lp-fga')"><div class="tile t-bff"><i class="fa-solid fa-diagram-project"></i></div><div class="node-label">OpenFGA Gate 2</div><div class="node-sub">D-1..D-5 ReBAC</div><span class="lp-badge-mini" id="lpb-fga">...</span></div>
+                <div class="node lp-node" id="lp-fga-srv" onclick="selectTeamLiveNode('lp-fga-srv', 'openfga_server', 'OpenFGA Server :8080')"><div class="tile t-inv"><i class="fa-solid fa-network-wired"></i></div><div class="node-label">OpenFGA :8080</div><div class="node-sub">Bhuvan · P2</div><span class="lp-badge-mini" id="lpb-fga-srv">...</span></div>
+                <div class="node lp-node" id="lp-fga-pg" onclick="selectTeamLiveNode('lp-fga-pg', 'openfga_playground', 'OpenFGA Playground :3000')"><div class="tile t-scan"><i class="fa-solid fa-flask"></i></div><div class="node-label">Playground :3000</div><div class="node-sub">Bhuvan · P2</div><span class="lp-badge-mini" id="lpb-fga-pg">...</span></div>
               </div>
             </div>
           </div>
@@ -616,7 +616,6 @@ pre{
         <div class="svc-row">
           <div class="branch" id="lpf-bus-core"><span class="flow-label">/v1/*</span><span class="flow-line"></span></div>
           <div class="card">
-            <div class="card-head"><span class="dot" style="background:var(--c-core)"></span><h3 style="color:var(--c-core)">Core Domain APIs</h3><span class="count">Click any box for live state &amp; history</span></div>
             <div class="card-body">
               <div class="grid">
                 <div class="node lp-node" id="lp-inv" onclick="selectLiveNode('lp-inv')"><div class="tile t-inv"><i class="fa-solid fa-boxes-stacked"></i></div><div class="node-label">Inventory</div><div class="node-sub">/v1/inventory</div><span class="lp-badge-mini" id="lpb-inv">...</span></div>
@@ -629,13 +628,14 @@ pre{
           </div>
         </div>
         <div class="svc-row">
-          <div class="branch" id="lpf-bus-db"><span class="flow-label">Compat / DB</span><span class="flow-line"></span></div>
+          <div class="branch" id="lpf-bus-db"><span class="flow-label">Data / Infra</span><span class="flow-line"></span></div>
           <div class="card">
-            <div class="card-head"><span class="dot" style="background:var(--c-support)"></span><h3 style="color:var(--c-support)">Auth Compat &amp; Persistence</h3></div>
             <div class="card-body">
               <div class="grid">
-                <div class="node lp-node" id="lp-compat" onclick="selectLiveNode('lp-compat')"><div class="tile t-compat"><i class="fa-solid fa-code-branch"></i></div><div class="node-label">Auth Compat</div><div class="node-sub">/api/auth/*</div><span class="lp-badge-mini" id="lpb-compat">...</span></div>
                 <div class="node lp-node" id="lp-db" onclick="selectLiveNode('lp-db')"><div class="tile t-db"><i class="fa-solid fa-server"></i></div><div class="node-label">SQLite / PG</div><div class="node-sub">arad.db</div><span class="lp-badge-mini" id="lpb-db">...</span></div>
+                <div class="node lp-node" id="lp-k8s" onclick="selectTeamLiveNode('lp-k8s', 'k8s_terraform', 'K8s / EKS & Terraform')"><div class="tile t-okta"><i class="fa-solid fa-cloud"></i></div><div class="node-label">K8s / Terraform</div><div class="node-sub">Bhuvan · P3/P1</div><span class="lp-badge-mini" id="lpb-k8s">...</span></div>
+                <div class="node lp-node" id="lp-bs" onclick="selectTeamLiveNode('lp-bs', 'backstage', 'Backstage & Demo Repos')"><div class="tile t-cost"><i class="fa-solid fa-cubes"></i></div><div class="node-label">Backstage / Repos</div><div class="node-sub">Nawaz · B7</div><span class="lp-badge-mini" id="lpb-bs">...</span></div>
+                <div class="node lp-node" id="lp-branches" onclick="selectTeamLiveNode('lp-branches', 'branches', 'Git Branches · All Members')"><div class="tile t-port"><i class="fa-solid fa-code-branch"></i></div><div class="node-label">Team Branches</div><div class="node-sub">Vishal/Nawaz/Bhuvan</div><span class="lp-badge-mini" id="lpb-branches">...</span></div>
               </div>
             </div>
           </div>
@@ -1028,10 +1028,65 @@ function selectLiveNode(nodeId) {
   }, null, 2);
 }
 
+let lpTeamData = null;
+
+async function runTeamCheck(section, label) {
+  const data = await fetch("/api/monitor/team-status").then(r => r.json());
+  lpTeamData = data;
+  const payload = data[section] || data;
+  document.getElementById("outLabel").textContent = label || `Team Status · ${section}`;
+  const p = document.getElementById("statusPill");
+  const ok = payload.online !== false;
+  p.className = "pill " + (ok ? "pass" : "fail");
+  p.textContent = payload.online === true ? "ONLINE" : payload.online === false ? "OFFLINE" : "READY";
+  document.getElementById("actionOut").textContent = JSON.stringify(payload, null, 2);
+}
+
+async function selectTeamLiveNode(nodeId, section, title) {
+  lpSelectedNode = nodeId;
+  document.querySelectorAll(".lp-node").forEach(n => n.classList.toggle("selected", n.id === nodeId));
+  if (!lpTeamData) {
+    lpTeamData = await fetch("/api/monitor/team-status").then(r => r.json());
+  }
+  const payload = lpTeamData[section] || lpTeamData;
+  document.getElementById("outLabel").textContent = `Live Condition · ${title}`;
+  const p = document.getElementById("statusPill");
+  const ok = payload.online !== false;
+  p.className = "pill " + (ok ? "pass" : "fail");
+  p.textContent = payload.online === true ? "ONLINE" : payload.online === false ? "OFFLINE" : "READY";
+  document.getElementById("actionOut").textContent = JSON.stringify(payload, null, 2);
+  document.getElementById("stepBox").style.display = "flex";
+  document.getElementById("stepLabel").textContent = `Stage 5.5 Verification Flags`;
+  document.getElementById("stepPill").className = "pill pass";
+  document.getElementById("stepPill").textContent = "LIVE";
+  document.getElementById("stepStateOut").textContent = JSON.stringify(lpTeamData.stage_55 || {}, null, 2);
+}
+
+function updateTeamBadges(td) {
+  const setBadge = (id, text, cls) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = "lp-badge-mini " + cls;
+  };
+  setBadge("lpb-fga-srv", td.openfga_server?.online ? "ONLINE" : "OFFLINE", td.openfga_server?.online ? "ok" : "off");
+  setBadge("lpb-fga-pg", td.openfga_playground?.online ? "ONLINE" : "OFFLINE", td.openfga_playground?.online ? "ok" : "off");
+  setBadge("lpb-k8s", td.k8s_terraform?.eks_kustomization_exists ? "READY" : "MISSING", td.k8s_terraform?.eks_kustomization_exists ? "warn" : "off");
+  setBadge("lpb-bs", td.backstage?.backstage_dir_exists ? (td.backstage?.backstage_token_set ? "ONLINE" : "NO TOKEN") : "OFFLINE", td.backstage?.backstage_dir_exists ? "warn" : "off");
+  setBadge("lpb-branches", `${td.branches?.origin_count || 0} BR`, "ok");
+}
+
 async function refreshLivePreview() {
   try {
-    const data = await fetch("/api/monitor/live-preview").then(r => r.json());
+    const [data, teamData] = await Promise.all([
+      fetch("/api/monitor/live-preview").then(r => r.json()),
+      fetch("/api/monitor/team-status").then(r => r.json()).catch(() => null),
+    ]);
     lpLatestData = data;
+    if (teamData) {
+      lpTeamData = teamData;
+      updateTeamBadges(teamData);
+    }
     const snaps = data.node_snapshots || {};
     const mapBadge = {
       "lp-user": "lpb-user", "lp-spa": "lpb-spa", "lp-edge": "lpb-edge",

@@ -23,8 +23,8 @@ from pydantic import BaseModel
 ARAD_ROOT = Path(r"C:\sasivan\Project\ARAD\ARAD-Control-Plane-Rework")
 ARAD_API_DIR = ARAD_ROOT / "api"
 ARAD_DB_PATH = ARAD_API_DIR / "arad.db"
-BFF_URL = "http://127.0.0.1:8001"
-API_URL = "http://127.0.0.1:8000"
+BFF_URL = "http://127.0.0.1:8000"
+API_URL = "http://127.0.0.1:8001"
 REDIS_URL = "redis://127.0.0.1:6379/0"
 SESSION_SECRET = "local-dev-secret"
 HERE = Path(__file__).resolve().parent
@@ -46,6 +46,7 @@ app = FastAPI(title="ARAD Live Monitor", version="1.0.0")
 
 _bff_client = httpx.AsyncClient(base_url=BFF_URL, timeout=10.0)
 _api_client = httpx.AsyncClient(base_url=API_URL, timeout=10.0)
+_spa_client = httpx.AsyncClient(timeout=2.5)
 _signer = TimestampSigner(SESSION_SECRET, sep=".")
 _AUTH_MODE: Literal["dev", "oidc"] = "dev"
 _managed_procs: dict[str, subprocess.Popen[bytes]] = {}
@@ -328,25 +329,26 @@ async def index() -> HTMLResponse:
 
 @app.get("/api/monitor/status")
 async def monitor_status() -> dict[str, Any]:
-    try:
-        rb = await _bff_client.get("/health")
-        bff_health: dict[str, Any] = {
-            "online": rb.status_code == 200,
-            "status": rb.status_code,
-            "data": rb.json(),
-        }
-    except Exception as exc:
-        bff_health = {"online": False, "error": str(exc)}
+    async def _probe_bff() -> dict[str, Any]:
+        try:
+            rb = await _bff_client.get("/health", timeout=2.0)
+            return {"online": rb.status_code == 200, "status": rb.status_code, "data": rb.json()}
+        except Exception as exc:
+            return {"online": False, "error": str(exc)}
 
-    try:
-        ra = await _api_client.get("/v1/health")
-        api_health: dict[str, Any] = {
-            "online": ra.status_code == 200,
-            "status": ra.status_code,
-            "data": ra.json(),
-        }
-    except Exception as exc:
-        api_health = {"online": False, "error": str(exc)}
+    async def _probe_api() -> dict[str, Any]:
+        try:
+            ra = await _api_client.get("/v1/health", timeout=2.0)
+            return {"online": ra.status_code == 200, "status": ra.status_code, "data": ra.json()}
+        except Exception as exc:
+            return {"online": False, "error": str(exc)}
+
+    bff_health, api_health, redis_snap, db_snap = await asyncio.gather(
+        _probe_bff(),
+        _probe_api(),
+        _redis_snapshot(),
+        asyncio.to_thread(_db_counts),
+    )
 
     return {
         "auth_mode": _AUTH_MODE,
@@ -354,8 +356,8 @@ async def monitor_status() -> dict[str, Any]:
         "api_url": API_URL,
         "bff_8001": bff_health,
         "api_8000": api_health,
-        "redis_6379": await _redis_snapshot(),
-        "sqlite_db": _db_counts(),
+        "redis_6379": redis_snap,
+        "sqlite_db": db_snap,
     }
 
 
@@ -369,9 +371,7 @@ async def set_auth_mode(req: AuthModeRequest) -> dict[str, Any]:
     return await _switch_auth_mode(req.mode)
 
 
-@app.get("/api/monitor/review-verify")
-async def review_verify() -> dict[str, Any]:
-    """Verify Nawaz review items: git push + 8b83ad5, OpenFGA real vs in-memory log, and BFF /api/* removal."""
+def _review_verify_sync() -> dict[str, Any]:
     head_sha = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=str(ARAD_ROOT), text=True
     ).strip()
@@ -406,21 +406,42 @@ async def review_verify() -> dict[str, Any]:
             if fga_log_line:
                 break
 
-    try:
-        r_api_me = await _bff_client.get("/api/me")
-        bff_api_me_status = r_api_me.status_code
-    except Exception:
-        bff_api_me_status = None
-    try:
-        r_auth_me = await _bff_client.get("/auth/me")
-        bff_auth_me_status = r_auth_me.status_code
-    except Exception:
-        bff_auth_me_status = None
-
     web_api_refs = []
     for p in list((ARAD_ROOT / "web" / "src").rglob("*.ts*")) + [ARAD_ROOT / "web" / "vite.config.ts"]:
         if p.exists() and "/api/" in p.read_text(encoding="utf-8", errors="ignore"):
             web_api_refs.append(str(p.relative_to(ARAD_ROOT)))
+
+    return {
+        "head_sha": head_sha,
+        "origin_sha": origin_sha,
+        "has_8b83ad5": has_8b83ad5,
+        "compose_has_openfga": compose_has_openfga,
+        "fga_log_line": fga_log_line,
+        "web_api_refs": web_api_refs,
+    }
+
+
+@app.get("/api/monitor/review-verify")
+async def review_verify() -> dict[str, Any]:
+    """Verify Nawaz review items: git push + 8b83ad5, OpenFGA real vs in-memory log, and BFF /api/* removal."""
+    info = await asyncio.to_thread(_review_verify_sync)
+    head_sha = info["head_sha"]
+    origin_sha = info["origin_sha"]
+    has_8b83ad5 = info["has_8b83ad5"]
+    compose_has_openfga = info["compose_has_openfga"]
+    fga_log_line = info["fga_log_line"]
+    web_api_refs = info["web_api_refs"]
+
+    try:
+        r_api_me = await _bff_client.get("/api/me", timeout=2.0)
+        bff_api_me_status = r_api_me.status_code
+    except Exception:
+        bff_api_me_status = None
+    try:
+        r_auth_me = await _bff_client.get("/auth/me", timeout=2.0)
+        bff_auth_me_status = r_auth_me.status_code
+    except Exception:
+        bff_auth_me_status = None
 
     return {
         "git_sync": {
@@ -443,6 +464,130 @@ async def review_verify() -> dict[str, Any]:
             "web_remaining_api_refs": web_api_refs,
         },
     }
+
+
+def _team_status_sync() -> dict[str, Any]:
+    """Read-only snapshot of all branches, infra/terraform, backstage, and Stage 5.5 markers."""
+    branches_raw = subprocess.check_output(
+        [
+            "git",
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)|%(objectname:short)|%(authorname)|%(subject)",
+            "refs/remotes/origin/",
+        ],
+        cwd=str(ARAD_ROOT),
+        text=True,
+    )
+    branches = []
+    for line in branches_raw.splitlines():
+        parts = line.split("|", 3)
+        if len(parts) == 4:
+            branches.append(
+                {"branch": parts[0], "sha": parts[1], "author": parts[2], "subject": parts[3]}
+            )
+    head_branch = subprocess.check_output(
+        ["git", "branch", "--show-current"], cwd=str(ARAD_ROOT), text=True
+    ).strip()
+    head_commits = subprocess.check_output(
+        ["git", "log", "-n", "6", "--oneline"], cwd=str(ARAD_ROOT), text=True
+    ).splitlines()
+
+    locals_tf = ARAD_ROOT / "infra" / "terraform" / "okta" / "locals.tf"
+    locals_txt = locals_tf.read_text(encoding="utf-8", errors="ignore") if locals_tf.exists() else ""
+    k8s_kust = ARAD_ROOT / "infra" / "kubernetes" / "overlays" / "eks" / "kustomization.yaml"
+
+    settings_txt = (ARAD_ROOT / "api" / "core" / "settings.py").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    deps_txt = (ARAD_ROOT / "api" / "services" / "auth" / "deps.py").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    inv_svc_txt = (ARAD_ROOT / "api" / "api" / "inventory" / "service.py").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+
+    return {
+        "k8s_terraform": {
+            "owner": "Bhuvan (feat/p3-k8s-full, feat/okta-s3-secrets)",
+            "eks_kustomization_exists": k8s_kust.exists(),
+            "okta_locals_exists": locals_tf.exists(),
+            "legacy_api_auth_callback_still_in_tf": "/api/auth/callback" in locals_txt,
+        },
+        "backstage": {
+            "owner": "Nawaz (feat/backstage-demo-repos) / Vishal (B7)",
+            "backstage_dir_exists": (ARAD_ROOT / "backstage").exists(),
+            "demo_apps_dir_exists": (ARAD_ROOT / "demo-apps").exists(),
+            "backstage_token_set": bool(os.environ.get("BACKSTAGE_TOKEN")),
+        },
+        "branches": {
+            "active_branch": head_branch,
+            "recent_commits": head_commits,
+            "origin_count": len(branches),
+            "origin_branches": branches,
+        },
+        "stage_55": {
+            "owner": "Vishal (feat/fga-d1-d5-model)",
+            "c3_auth_compat_deleted": not (
+                ARAD_ROOT / "api" / "api" / "control_plane" / "auth_compat.py"
+            ).exists(),
+            "openfga_api_token_in_settings": "OPENFGA_API_TOKEN" in settings_txt,
+            "safe_env_default_not_local": 'env: str = "local"' not in settings_txt,
+            "ensure_local_fga_seeded_removed": "_ensure_local_fga_seeded" not in inv_svc_txt,
+            "require_role_removed": "def require_role" not in deps_txt,
+        },
+    }
+
+
+@app.get("/api/monitor/team-status")
+async def team_status() -> dict[str, Any]:
+    """Live clickable status for OpenFGA :8080, Playground :3000, K8s/TF, Backstage, branches, and Stage 5.5."""
+    store_id = os.environ.get("OPENFGA_STORE_ID", "")
+    model_id = os.environ.get("OPENFGA_MODEL_ID", "")
+    fga_url = os.environ.get("OPENFGA_API_URL", "http://127.0.0.1:8080").rstrip("/")
+
+    async def _probe_fga() -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "owner": "Bhuvan (feat/p2-openfga) / Vishal (D-1..D-5)",
+            "url": fga_url,
+            "store_id": store_id or None,
+            "model_id": model_id or None,
+        }
+        try:
+            rh = await _spa_client.get(f"{fga_url}/healthz", timeout=2.0)
+            out["online"] = rh.status_code == 200
+            if out["online"] and store_id:
+                rt = await _spa_client.post(f"{fga_url}/stores/{store_id}/read", json={}, timeout=2.0)
+                if rt.status_code == 200:
+                    out["tuple_count"] = len(rt.json().get("tuples") or [])
+        except Exception as exc:
+            out["online"] = False
+            out["error"] = str(exc)
+        return out
+
+    async def _probe_pg() -> dict[str, Any]:
+        try:
+            rp = await _spa_client.get("http://localhost:3000/playground", timeout=2.0)
+            return {
+                "owner": "Bhuvan (feat/p2-openfga)",
+                "url": "http://localhost:3000/playground",
+                "online": rp.status_code == 200,
+                "status": rp.status_code,
+            }
+        except Exception as exc:
+            return {
+                "owner": "Bhuvan (feat/p2-openfga)",
+                "url": "http://localhost:3000/playground",
+                "online": False,
+                "error": str(exc),
+            }
+
+    fga_srv, fga_pg, info = await asyncio.gather(
+        _probe_fga(),
+        _probe_pg(),
+        asyncio.to_thread(_team_status_sync),
+    )
+    return {"openfga_server": fga_srv, "openfga_playground": fga_pg, **info}
 
 
 @app.get("/api/monitor/db/{table}")
@@ -614,7 +759,6 @@ async def run_test_flow(req: TestActionRequest) -> dict[str, Any]:
             headers={"X-CSRF-Token": "1"},
         )
         if r.status_code == 200:
-            await _api_client.post("/api/auth/dev-login", json={"email": req.email})
             return _pack(r)
         return await _fallback_dev_login(req.email)
     if action == "me":
@@ -1945,26 +2089,28 @@ async def live_preview() -> dict[str, Any]:
     import jwt as pyjwt
     from core.settings import get_bff_settings, get_settings
 
-    # 1. Passive health checks (never mutates or calls /v1/* business routes)
-    async def _probe_get(url: str) -> dict[str, Any]:
+    # 1. Passive health checks (reuse persistent AsyncClients — avoids Windows socket exhaustion every 2s)
+    async def _probe_client(client: httpx.AsyncClient, path: str) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=1.5) as hc:
-                r = await hc.get(url)
-                return {"online": r.status_code < 500, "status": r.status_code}
+            r = await client.get(path, timeout=2.5)
+            return {"online": r.status_code < 500, "status": r.status_code}
         except Exception as exc:
             return {"online": False, "error": str(exc)}
 
     async def _probe_spa() -> dict[str, Any]:
         for u in ("http://localhost:5173", "http://127.0.0.1:5173"):
-            res = await _probe_get(u)
-            if res.get("online"):
-                return res
-        return res
+            try:
+                r = await _spa_client.get(u, timeout=2.5)
+                if r.status_code < 500:
+                    return {"online": True, "status": r.status_code}
+            except Exception:
+                continue
+        return {"online": False}
 
     spa_5173, bff_8001, api_8000 = await asyncio.gather(
         _probe_spa(),
-        _probe_get(f"{BFF_URL}/health"),
-        _probe_get(f"{API_URL}/v1/health"),
+        _probe_client(_bff_client, "/health"),
+        _probe_client(_api_client, "/v1/health"),
     )
 
     # 2. Passive Redis session & credential inspection (masked tokens, decoded JWT claims)
