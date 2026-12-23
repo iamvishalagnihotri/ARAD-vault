@@ -49,7 +49,7 @@ Use this cheat sheet during the call to jump straight to the right box in **`ara
 
 ---
 
-## 1. Quick Opening (60 Seconds)
+## 1. Quick
 
 **What to say:**
 > "Our backend runs as **one codebase** deployed in two modes using `APP_TYPE`:
@@ -60,8 +60,9 @@ Use this cheat sheet during the call to jump straight to the right box in **`ara
 
 **Monitor cue:** Point at **`Live Preview`** left-to-right: `Engineer + Passkey` → `React SPA (:5173)` → `Edge Guard` → `ARAD BFF (:8000)` → `JWT + Gate 1` → `OpenFGA Gate 2` → `/v1/*` domain APIs → `SQLite / PG`.
 
----
 
+---
+![[Pasted image 20261223152940.jpg]]
 ## 2. API Standards We Follow
 
 - **Versioned URLs:** All business endpoints live under **`/v1/<domain>/*`** (`inventory`, `scanning`, `governance`, `cost`, `portfolio`). Auth endpoints live **only** on the BFF (`/auth/*`). Legacy API-pod login (`auth_compat.py`) was deleted in **`C3` (`1a9b5aa`)**.
